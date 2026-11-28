@@ -1,5 +1,10 @@
 # Teddy Downloader / missav-dlp-web — CURRENT HANDOFF
 
+## 2026-11-29 KST | S11-MVP001: isolated supported-dialogue verification
+
+- Owner approved a one-title private verification draft, not a change to production or publication criteria. Exact offline replay reused 50 Japanese decisions, the single targeted readjudication receipt, and the linked acoustic evidence. Normal strict path reproduced HOLD. The explicit private candidate preserved the omission ledger for 16 unresolved groups with no supported output and built a 229-cue supported JA master. Speaker hints were present for 179 candidate cues (11 with multiple hints); those anonymous overlaps are not final speaker attributions.
+- The candidate reached the first existing Codex CLI Korean translation call with the same bounded profile, retained source evidence and no new ASR. Strict downstream checks remain in force. No final JA/KO SRT, output quality PASS, publication, operating policy change or deployment at this checkpoint. The private proof can never be accepted by the production publisher.
+
 ## 2026-11-29 KST | S11-MVP001: targeted audio passed; semantic uncertainty remains
 
 - The last, distinct 4.50 s contained attempt recovered the remaining targeted window while preserving the other four and all 50 verified source receipts. The strict acoustic evidence gate passed and the authenticated internal targeted artifact/linkage were saved. The pipeline ran one genuine Codex targeted Japanese readjudication; two of five were accepted and three remained uncertain. No Korean translation call was made (the coarse status logger labels this call as translation).
