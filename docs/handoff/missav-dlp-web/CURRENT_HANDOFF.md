@@ -1,5 +1,11 @@
 # Teddy Downloader / missav-dlp-web — CURRENT HANDOFF
 
+## 2026-11-30 KST | S11-MVP001 dialogue-dense second-title source cross-check
+
+- Owner authorized one additional dialogue-rich selection under the same source-only budget. DASS-884 had the highest historic timed-ASR coverage among the eligible saved canary samples reviewed (1872 segments, 43.6% union relative to last cue). Current holding matched the saved large-v3 GPU baseline exactly. Used default-off isolated candidate `da091866d90232d2405862bca88d76ba11541542`, no change to implementation or acceptance thresholds.
+- Actual source-stage PASS in 109.43 s: shared capture scanned 138:54.764, selected four candidates without preset times, and dispatched exactly two existing internal Whisper calls over 12 seconds. The 29:01 primary slot had one unverified uncovered-language hypothesis. The 66:32 short-signal slot had no usable hypothesis; two later candidates were not checked under the cap. No subtitle inserted or published. The historical source-bound second-evidence artifact did not cover any of the four windows; it cannot verify the new hypothesis or prove absence of speech.
+- Verified unchanged baseline bytes, holding identity and rollout row; no new baseline recognition, Codex calls, subtitle write or external lookup. Alongside FNS-258, the same bounded discovery and abstention mechanics work on sparse and dense baselines. This is not a semantic-quality, exact-timing, full-path cold-run or independent coverage PASS. Production remains HOLD and the new source-gap audit stays non-authoritative.
+
 ## 2026-11-30 KST | S11-MVP001 diverse gap selection, shared capture and safe final-phase diagnostics
 
 - Private patch stack, default off, apply-checked against each exact parent with unidiff-zero: gap diversity `ac6c913b77bd5fc7a90f8c0ba0f7a8cd72f60fbc` on `c80944b333d532038371c519ea2cd86ece9293bf`; phase-stop audit `760c010fe22b912ad82c44f40c6e68bea1e7ac07` on diversity; shared crop capture `da091866d90232d2405862bca88d76ba11541542` on phase-stop audit. Adjacent patches only, no activation.
