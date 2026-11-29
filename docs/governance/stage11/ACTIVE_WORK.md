@@ -1,5 +1,12 @@
 # Stage11 subtitle workstream — active work
 
+## 2026-11-29 KST | S11-MVP001: precise terminal hold and bounded private omissions
+
+- Candidate `65da799ca71972eb1e0a21f384b36f54886aa95c` is based on isolated code `994f5e8a8ee1fe7a9b6448273f5f644f6f605a92`, not installed. The adjacent handoff patch `stage11-private-hold-omission-candidate.patch` reproduces the exact five-file diff from that isolated baseline. Do not apply it directly to the docs branch or to production.
+- The strict queue writes a verified fresh HOLD/LIMIT_STOP as UNRESOLVED, bound to the original claim sequence, release and precise safe reason. An ambiguous interruption still requires reconciliation; no automatic reclaim. The original held run and its receipts are unchanged.
+- Explicit private mode only: keep the keyed source/targeted transport and validate reused receipts, proceed on bounded residual uncertainty while preserving the omission ledger and supported cues. No publication eligibility. Strict mode still holds, and a private omission cap breach still holds. Offline suite: 37 passed, including reopen-and-read terminal state and paired private subtitle generation with one exact omission. This is not real-title automation or quality acceptance.
+- One bounded follow-up on the same title: compare local VAD on representative blank spans, and reconstruct the unpersisted speaker evidence once while preserving existing baseline and targeted audio. Do not send any repeated source adjudication. Only if all prior hashes and model request bindings match may the separate private continuation attempt downstream translation/review through the same existing scoped Codex CLI. No original, NAS subtitle, Jellyfin, operational configuration or release change. Production remains on HOLD.
+
 ## 2026-11-29 Second-title cold automatic rehearsal: HOLD, no deployment
 
 One authorized dialogue-heavy local holding, strict Codex-only private generation, no subtitle lookup or publisher. The cold run stopped after 770.02 s without reaching translation, review, strict replay, or producing a Japanese or Korean SRT. No manual intervention or rerun. Original size/mtime, metadata sidecars, Jellyfin stream inventory, and absence of a production rollout row were preserved and checked. No Hermes/SIWC or external audio/video.

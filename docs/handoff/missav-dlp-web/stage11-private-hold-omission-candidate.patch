@@ -1,0 +1,306 @@
+diff --git a/stage11_cli_candidate_offline/codex_only_v2.py b/stage11_cli_candidate_offline/codex_only_v2.py
+index d169b53..a70cb1d 100644
+--- a/stage11_cli_candidate_offline/codex_only_v2.py
++++ b/stage11_cli_candidate_offline/codex_only_v2.py
+@@ -145,7 +145,7 @@ class ModelSession:
+                        b"same utterance, a single output may cite all their whole-member spans. Do not use candidate IDs "
+                        b"or independent evidence snippet IDs as output spans. Where evidence is insufficient, retain "
+                        b"UNCERTAIN honestly. Do not invent text or change a verdict just to satisfy coverage.\n\n")
+-        if label=="ja-master-targeted-readjudication-batch" and getattr(self,"strict_rehearsal",False):
++        if label=="ja-master-targeted-readjudication-batch" and getattr(self,"private_keyed_transport",False):
+             prompt=_private_targeted_batch_prompt(prompt)
+         req=structured_request(self.profile,prefix+prompt,WRAP)
+         def checked(raw):
+@@ -287,7 +287,8 @@ def coherence_pass(session, package, result, *, staging_root, reuse_only=False,
+ def run_codex_v2(plan, *, settings, execute, translation_instruction, max_calls,
+                  max_wall_seconds, max_source_groups=None, max_triage_cues=None,
+                  replay_completed_from=None, compact_source_batches=False, seeded_source_batch_ids=(), seeded_targeted_batch_ids=(), repair_targeted_batch_ids=(), pre_split_source_ids=(), compact_split_limit=0, phase_diagnostics=None,
+-                 strict_codex_rehearsal=False, resume_verified_source_task=None, **kwargs):
++                 strict_codex_rehearsal=False, resume_verified_source_task=None,
++                 private_source_omission_limit=None, **kwargs):
+     """Explicit private candidate: no legacy executor accepted, no publishing."""
+     if {"invoke","hermes_settings","primary_translation","coherence_review","codex_only",
+         "private_provisional_completion","execution_limits"}.intersection(kwargs):
+@@ -297,8 +298,15 @@ def run_codex_v2(plan, *, settings, execute, translation_instruction, max_calls,
+             or seeded_targeted_batch_ids or repair_targeted_batch_ids
+             or pre_split_source_ids or compact_split_limit)):
+         raise ValueError("strict rehearsal cannot reuse or cap a partial prior proof")
++    private_supported = private_source_omission_limit is not None
++    if private_supported and (
++            strict_codex_rehearsal or not compact_source_batches
++            or type(private_source_omission_limit) is not int
++            or not 0 <= private_source_omission_limit <= 16
++            or max_source_groups is not None):
++        raise ValueError("supported-source omission is bounded and private only")
+     if resume_verified_source_task is not None and (
+-            not strict_codex_rehearsal or not compact_source_batches or max_source_groups is not None
++            not (strict_codex_rehearsal or private_supported) or not compact_source_batches or max_source_groups is not None
+             or any(kwargs.get(flag) for flag in (
+                 "reuse_only", "reuse_verified_translation", "reuse_verified_review_baseline",
+                 "reuse_verified_vad_evidence", "allow_limited_json_recovery",
+@@ -312,6 +320,7 @@ def run_codex_v2(plan, *, settings, execute, translation_instruction, max_calls,
+         raise ValueError("invalid source adjudication batch size")
+     session=ModelSession(settings,execute,max_calls)
+     session.strict_rehearsal=strict_codex_rehearsal
++    session.private_keyed_transport=strict_codex_rehearsal or private_supported
+     if type(compact_source_batches) is not bool:
+         raise ValueError("compact source selector must be boolean")
+     if (type(seeded_source_batch_ids) is not tuple or len(set(seeded_source_batch_ids))!=len(seeded_source_batch_ids)
+@@ -346,7 +355,7 @@ def run_codex_v2(plan, *, settings, execute, translation_instruction, max_calls,
+     if compact_source_batches:
+         import compact_source
+         session._v2d_compact_batch=(compact_source.KeyedStrictCompactSource
+-                                    if strict_codex_rehearsal else compact_source)
++                                    if session.private_keyed_transport else compact_source)
+     session._v2d_max_group_count=max_source_groups
+     session._v2d_max_triage_cues=max_triage_cues
+     primary=CliPrimaryTranslation(session.profile,translation_instruction,session.request,
+@@ -367,4 +376,5 @@ def run_codex_v2(plan, *, settings, execute, translation_instruction, max_calls,
+         primary_translation=primary_phase,coherence_review=lambda p,r,**k:coherence_pass(session,p,r,**k),
+         codex_only=True,private_provisional_completion=True,
+         strict_codex_rehearsal=strict_codex_rehearsal,
++        private_source_omission_limit=private_source_omission_limit,
+         execution_limits=v2.V2DExecutionLimits(max(1,max_calls),max_wall_seconds),**kwargs)
+diff --git a/stage11_cli_candidate_offline/codex_queue_candidate.py b/stage11_cli_candidate_offline/codex_queue_candidate.py
+index 39f0248..13f512d 100644
+--- a/stage11_cli_candidate_offline/codex_queue_candidate.py
++++ b/stage11_cli_candidate_offline/codex_queue_candidate.py
+@@ -7,12 +7,13 @@ from codex_durable_handoff import record_generated
+ from codex_generation_gate import GenerationRejected
+ from codex_one_title_candidate import verify_prepared_codex_title
+ from codex_only_title import prepare_codex_source
++from codex_receipt_replay import VerifiedFreshStop
+ from codex_queue_admission import CLAIM_REASON, read_current_claim_generation
+ from codex_source_bindings import CodexSourceBindings
+ from teddy_discovery_availability import canonical_dvd_id
+ from teddy_discovery_stage11_codex_settings import Stage11CodexSettings
+ from teddy_discovery_stage11_v2d import _private_dir
+-from teddy_discovery_stage12_rollout import STATE_PENDING, STATE_RUNNING, Stage12RolloutStateStore, Stage12RolloutState
++from teddy_discovery_stage12_rollout import STATE_PENDING, STATE_RUNNING, STATE_UNRESOLVED, Stage12RolloutStateStore, Stage12RolloutState
+ from teddy_title_exclusion import try_acquire_title_lock
+ 
+ 
+@@ -32,8 +33,8 @@ def generate_queued_title(
+ ):
+     """Claim exactly one pending generation. Never install or recognize a subtitle.
+ 
+-    A failure after the durable RUNNING transition cannot claim again or fall
+-    back to another controller here. Recovery requires its own verified path.
++    An explicit fresh HOLD records a terminal nonpublishable outcome. An
++    ambiguous interruption preserves the claim for a separate recovery path.
+     """
+     if enabled is not True:
+         raise GenerationRejected("CODEX_QUEUE_CANDIDATE_DISABLED")
+@@ -94,13 +95,22 @@ def generate_queued_title(
+         started = read_current_claim_generation(**claim)
+         if started.running_sequence != running.transition_sequence or started.nonce != provenance["nonce"]:
+             raise GenerationRejected("CODEX_QUEUE_LOST_CLAIM_AFTER_SOURCE")
+-        materialized, receipts, _ = verify_prepared_codex_title(
+-            plan, source=source, executor=executor, settings=settings, root=root,
+-            claim_token=running.transition_sequence, translation_instruction=translation_instruction,
+-            max_calls=max_calls, max_wall_seconds=max_wall_seconds, max_targeted_requests=max_targeted_requests,
+-            max_source_groups=None, max_triage_cues=16, phase_diagnostics=phase_diagnostics,
+-            compact_source_batches=True,
+-        )
++        try:
++            materialized, receipts, _ = verify_prepared_codex_title(
++                plan, source=source, executor=executor, settings=settings, root=root,
++                claim_token=running.transition_sequence, translation_instruction=translation_instruction,
++                max_calls=max_calls, max_wall_seconds=max_wall_seconds, max_targeted_requests=max_targeted_requests,
++                max_source_groups=None, max_triage_cues=16, phase_diagnostics=phase_diagnostics,
++                compact_source_batches=True,
++            )
++        except VerifiedFreshStop as stop:
++            store.transition(
++                title, STATE_UNRESOLVED, expected_from=STATE_RUNNING,
++                expected_sequence=running.transition_sequence, reason=stop.reason,
++                provenance=dict(provenance, operation="CODEX_PRIVATE_FRESH_STOP",
++                                state=stop.state, running_sequence=running.transition_sequence),
++            )
++            raise
+         bundle = root / "bundle"
+         bundle.mkdir(mode=0o700)
+         return record_generated(directory=bundle, started=started, materialized=materialized,
+diff --git a/stage11_cli_candidate_offline/codex_receipt_replay.py b/stage11_cli_candidate_offline/codex_receipt_replay.py
+index 8db24ba..0790147 100644
+--- a/stage11_cli_candidate_offline/codex_receipt_replay.py
++++ b/stage11_cli_candidate_offline/codex_receipt_replay.py
+@@ -4,6 +4,7 @@ This is not an import path for historical private proof files. The caller
+ provides the pinned executor in a fresh run; replay never calls it.
+ """
+ from dataclasses import dataclass
++import re
+ 
+ from teddy_discovery_stage11_v2d import V2DStrictMaterialization
+ 
+@@ -112,6 +113,15 @@ class _PhaseReplay:
+         return digests
+ 
+ 
++class VerifiedFreshStop(CandidateError):
++    """A completed in-process diagnostic stopped before materialization."""
++
++    def __init__(self, state, reason):
++        self.state = state
++        self.reason = reason
++        super().__init__(reason)
++
++
+ def verify_strict_rehearsal(*, run_fresh, run_replay, executor, max_calls):
+     """Re-run the validators with exact in-memory calls, not private proof files.
+ 
+@@ -121,6 +131,10 @@ def verify_strict_rehearsal(*, run_fresh, run_replay, executor, max_calls):
+     recorder = PhaseRecorder(executor, max_calls=max_calls)
+     original = []
+     fresh = run_fresh(recorder, original.append)
++    if (fresh.state in ("HOLD", "LIMIT_STOP") and not fresh.output_hashes and not original
++            and type(fresh.reason_code) is str
++            and re.fullmatch(r"[A-Z][A-Z0-9_]{2,95}", fresh.reason_code)):
++        raise VerifiedFreshStop(fresh.state, fresh.reason_code)
+     if (fresh.state != "STRICT_CODEX_HANDOFF_ONLY" or fresh.output_hashes
+             or len(original) != 1 or type(original[0]) is not V2DStrictMaterialization):
+         raise CandidateError("STRICT_FRESH_GENERATION_REQUIRED")
+diff --git a/stage11_cli_candidate_offline/test_codex_queue_candidate.py b/stage11_cli_candidate_offline/test_codex_queue_candidate.py
+index 1a15a8d..876b0e0 100644
+--- a/stage11_cli_candidate_offline/test_codex_queue_candidate.py
++++ b/stage11_cli_candidate_offline/test_codex_queue_candidate.py
+@@ -8,6 +8,10 @@ import unittest
+ from compact_source import KEYED_TAG
+ from codex_durable_handoff import publish_once, recovery_state
+ from codex_generation_gate import GenerationRejected
++from codex_receipt_replay import VerifiedFreshStop
++from codex_only_title import prepare_codex_source
++from codex_only_v2 import run_codex_v2
++import teddy_discovery_stage11_v2d as v2
+ from codex_queue_candidate import _is_exact_canonical_title, generate_queued_title
+ from codex_source_bindings import CodexSourceBindings
+ import codex_synthetic_candidate_cli as data
+@@ -17,7 +21,7 @@ from teddy_discovery_jellyfin import jellyfin_media_path
+ from teddy_discovery_stage12_batch import Stage12JellyfinRecognition
+ from teddy_discovery_stage12_batch_smoke import inventory_record
+ from teddy_discovery_stage12_inventory import Stage12HoldingsInventoryReport
+-from teddy_discovery_stage12_rollout import Stage12RolloutStateStore, STATE_PENDING, STATE_RUNNING, STATE_GENERATED
++from teddy_discovery_stage12_rollout import Stage12RolloutStateStore, STATE_PENDING, STATE_RUNNING, STATE_GENERATED, STATE_UNRESOLVED
+ from teddy_discovery_subtitle_publish import SubtitleSSHMutator
+ from teddy_discovery_subtitle_publish_smoke import LocalScriptRunner, _ssh
+ from teddy_title_exclusion import try_acquire_title_lock
+@@ -141,6 +145,82 @@ class QueueCandidateTest(unittest.TestCase):
+         self.assertEqual(recovery_state(store=self.store,title=data.TITLE,directory=result.directory),
+                          "GENERATED_NO_PUBLICATION_ATTEMPT")
+ 
++    def test_completed_source_hold_persists_precise_terminal_state(self):
++        # Real candidate entry and SQLite claim, fixed non-sensitive fixture model.
++        model = self.model
++        def uncertain(req):
++            out = model(req)
++            if KEYED_TAG not in req.prompt:
++                return out
++            body = json.loads(out.final_json)
++            row = next(iter(body["g"].values()))
++            for decision in (*row["m"].values(), *row["c"].values()):
++                decision["s"] = "U"
++            row["o"] = []
++            return replace(out, final_json=wire(body))
++        self.args["executor"] = uncertain
++        with self.assertRaisesRegex(VerifiedFreshStop, "^STRICT_CODEX_UNRESOLVED_SOURCE$"):
++            generate_queued_title(enabled=True, **self.args)
++        reopened = Stage12RolloutStateStore(self.root / "queue.sqlite3")
++        state = reopened.get(data.TITLE)
++        self.assertEqual(state.status, STATE_UNRESOLVED)
++        self.assertEqual(state.transition_sequence, self.args["expected_sequence"] + 2)
++        with reopened._transaction() as conn:
++            row = conn.execute("SELECT reason, provenance_json FROM stage12_rollout_events "
++                               "ORDER BY transition_sequence DESC LIMIT 1").fetchone()
++        self.assertEqual(row["reason"], "STRICT_CODEX_UNRESOLVED_SOURCE")
++        provenance = json.loads(row["provenance_json"])
++        self.assertEqual(provenance["running_sequence"], state.transition_sequence - 1)
++        self.assertEqual(provenance["release"], self.args["release"])
++        self.assertEqual(provenance["state"], "HOLD")
++        self.assertFalse((self.run_dir / "bundle").exists())
++        self.assertEqual(self.model.calls, ["adjudicate"])
++
++    def test_private_source_limit_keeps_verified_cues_and_omission_audit(self):
++        bindings = self.args["source"]
++        source = self.root / "source"
++        source.mkdir(mode=0o700)
++        plan, _ = prepare_codex_source(
++            data.TITLE, staging_root=source, holding_resolver=bindings.holding_resolver,
++            baseline_transcriber=bindings.baseline_transcriber, external_ja_attempt=bindings.external_ja_attempt)
++        model = self.model
++        model.assert_context = lambda body: self.assertEqual((body["target"], len(body["cues"])), ([1,5],5))
++        def uncertain_one(req):
++            out = model(req)
++            if KEYED_TAG not in req.prompt:
++                return out
++            body = json.loads(out.final_json)
++            row = next(iter(body["g"].values()))
++            for d in (*row["m"].values(), *row["c"].values()):
++                d["s"] = "U"
++            row["o"] = []
++            return replace(out, final_json=wire(body))
++        args = dict(settings=self.args["settings"], execute=uncertain_one,
++                    translation_instruction=data.INSTRUCTION, max_calls=12,
++                    max_wall_seconds=600, compact_source_batches=True, claim_token=2)
++        for limit in (0, 1):
++            stage = self.root / f"stage-{limit}"
++            out = self.root / f"out-{limit}"
++            stage.mkdir(mode=0o700)
++            out.mkdir(mode=0o700)
++            result = run_codex_v2(plan, staging_root=stage, output_directory=out,
++                                  private_source_omission_limit=limit, **args)
++            if limit == 0:
++                self.assertEqual((result.state, result.reason_code),
++                                 ("HOLD", "PRIVATE_SOURCE_OMISSION_BOUND_EXCEEDED"))
++                self.assertEqual(list(out.iterdir()), [])
++                continue
++            self.assertEqual(result.state, "PRIVATE_PROVISIONAL_SRT_READY", result.reason_code)
++            self.assertEqual(len(result.master.cues), len(data.LINES) - 1)
++            self.assertEqual(len(list(out.glob("*.srt"))), 2)
++            report = json.loads((out / v2.V2D_PRIVATE_PROVISIONAL_UNCERTAINTY_FILENAME).read_bytes())
++            self.assertIs(report["stage12_publish_eligible"], False)
++            gaps = report["preserved_unresolved_uncertainty"]
++            self.assertEqual(len(gaps), 1)
++            self.assertEqual(gaps[0]["retained_supported_output_count"], 0)
++            self.assertIsNotNone(gaps[0]["sources"][0]["aligned_start_ms"])
++        self.assertEqual(self.store.get(data.TITLE).status, STATE_PENDING)
++
+     def test_interrupted_model_is_not_retried_and_leaves_running_claim(self):
+         self.model.fail="adjudicate"
+         with self.assertRaises(CandidateError):
+diff --git a/teddy_discovery_stage11_v2d.py b/teddy_discovery_stage11_v2d.py
+index be63602..02480f3 100644
+--- a/teddy_discovery_stage11_v2d.py
++++ b/teddy_discovery_stage11_v2d.py
+@@ -5578,6 +5578,7 @@ def run_v2d_pipeline(
+     coherence_review: Callable | None = None,
+     strict_codex_rehearsal: bool = False,
+     strict_materialization_sink: Callable[[V2DStrictMaterialization], None] | None = None,
++    private_source_omission_limit: int | None = None,
+ ) -> V2DPipelineResult:
+     """Connected offline/live-injectable V2-D path; never bypasses validators."""
+     budget = None
+@@ -5586,6 +5587,11 @@ def run_v2d_pipeline(
+     preserved_uncertainty_report: tuple[dict[str, object], ...] = ()
+     preserved_translation_uncertainty_report: tuple[dict[str, object], ...] = ()
+     try:
++        if private_source_omission_limit is not None and (
++                strict_codex_rehearsal or not codex_only or not private_provisional_completion
++                or type(private_source_omission_limit) is not int
++                or not 0 <= private_source_omission_limit <= 16):
++            raise V2DError("source omission limit requires separate private Codex execution")
+         if type(strict_codex_rehearsal) is not bool or (strict_codex_rehearsal and (
+                 not codex_only or not private_provisional_completion or allow_limited_json_recovery
+                 or reuse_only or reuse_verified_translation or reuse_verified_review_baseline
+@@ -5711,6 +5717,12 @@ def run_v2d_pipeline(
+             )
+             if strict_codex_rehearsal and preserved_uncertainty_report:
+                 raise V2DHold("STRICT_CODEX_UNRESOLVED_SOURCE")
++            if private_source_omission_limit is not None and (
++                    len(preserved_uncertainty_report) > private_source_omission_limit
++                    or any(e["original_audio_evidence_needed"]
++                           and not e["targeted_second_evidence_present"]
++                           for e in preserved_uncertainty_report)):
++                raise V2DHold("PRIVATE_SOURCE_OMISSION_BOUND_EXCEEDED")
+         master = materialize_ja_master(
+             plan, adjudication,
+             targeted_evidence_sha256=(None if targeted_evidence is None
