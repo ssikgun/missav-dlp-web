@@ -1,5 +1,11 @@
 # Stage11 subtitle workstream — active work
 
+## 2026-11-30 KST | S11-MVP001 instrumented FNS-258 cold validation started
+
+- Owner authorized continued isolated validation until an operating decision is necessary. One fresh FNS-258 attempt started on the current isolated candidate `da091866d90232d2405862bca88d76ba11541542`, with new source capture, existing GPU Whisper and pyannote and CT108 Codex-only language phases. No checkpoints seeded into this cold run; earlier proven files remain frozen.
+- Enabled the private final phase-stop diagnostic and existing guarded late-audio route. New source-gap discovery participates in audit-only mode here, with zero added targeted source-gap Whisper calls; actual two-call source-gap verification remains independently demonstrated on FNS-258 and DASS-884. This avoids spending the late acoustic budget twice and does not change any operating threshold. No authorized prerequisite expands.
+- Preflight passed and fresh private GPU baseline phase began. Follow-up registered to check terminal result. Neither a cold completion nor an actual positive late-audio trigger is claimed yet. No publishing, NAS subtitle, Jellyfin, production worker/timer or queue modifications.
+
 ## 2026-11-30 KST | S11-MVP001 dialogue-dense second-title source cross-check
 
 - Owner authorized one additional dialogue-rich selection under the same source-only budget. DASS-884 had the highest historic timed-ASR coverage among the eligible saved canary samples reviewed (1872 segments, 43.6% union relative to last cue). Current holding matched the saved large-v3 GPU baseline exactly. Used default-off isolated candidate `da091866d90232d2405862bca88d76ba11541542`, no change to implementation or acceptance thresholds.
