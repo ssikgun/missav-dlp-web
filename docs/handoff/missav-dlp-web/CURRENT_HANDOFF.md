@@ -1,5 +1,11 @@
 # Teddy Downloader / missav-dlp-web — CURRENT HANDOFF
 
+## 2026-11-29 KST | S11-MVP001: 220-pair final review and reusable fallback requirement
+
+- Exact offline replay of the 222-pair coherence and retained-evidence receipts verified the new owner-approved private exclusion of only two remaining uncertain pairs. All ten prior Korean corrections were retained; 220 remain. Three ledgers distinguish 20 original source groups, three translation-stage cue pairs, and two coherence-stage cue pairs. Standard isolated Codex final review started. No new ASR, rerun of accepted translation or coherence, publication, or operational change.
+- Generalization requirement for the candidate, not deployed policy: select unresolved evidence-bound cues algorithmically for any title. Reuse exact verified receipts and relevant existing support first; allow at most two scoped attempts per span within an explicit job-wide call/time/audio budget, with internal targeted ASR only when it can add evidence and scope permits. Never retry indefinitely, change source timestamps, infer a speaker, or treat the same evidence as independent confirmation. Keep supported siblings in shared groups.
+- After that bounded retry, a reproducible omission ledger must bind stage, exact retained/omitted cue IDs, reason and time span; both private subtitle languages must stay paired. Keep title comprehension and publication eligibility separate: important meaning, contiguous or excessive gaps, unsupported timing/speaker claims, missing evidence receipts, or exceeded budgets must prevent production eligibility. Preserve the existing deployment gate. Validate normal and omission paths without title-specific counts or IDs, and verify cross-title behavior before calling it operational.
+
 ## 2026-11-29 KST | S11-MVP001: retained evidence follow-up held
 
 - The bounded Codex follow-up received only the three newly flagged retained cues and previously approved supporting Japanese context. One Korean line was supported as written; two still lack enough evidence. Receipt binding and result digest verified; no new audio/ASR, Hermes, translation rerun, extra exclusions, or operational modifications. The isolated continuation took 42.60 seconds including replay, not total pipeline time.
