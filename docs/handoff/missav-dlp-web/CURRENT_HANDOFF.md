@@ -1,5 +1,10 @@
 # Teddy Downloader / missav-dlp-web — CURRENT HANDOFF
 
+## 2026-11-29 KST | S11-MVP001: approved late acoustic evidence validated
+
+- Existing internal GPU Whisper completed only the six approved windows (73.4 seconds total) for eight previously flagged cues; no external media or model call in that phase. A private observational summary failed because it paired eight source bindings with six window-level statuses one-to-one. The raw typed artifact had already been saved. Exact offline recovery validated original bytes, all six window results and all eight source projections against the frozen request, and persisted/read back the normal artifact/linkage pair. No ASR repeat.
+- Scoped Codex readjudication of only those eight groups was launched with 229 first-pass translations retained and the original 16 omissions protected. Acoustic evidence passing is not yet semantic acceptance. No final SRT, publication, deployment, or change to production gates.
+
 ## 2026-11-29 KST | S11-MVP001: supported-dialogue translation completed; late audio gate held
 
 - The private trial finished all four bound primary-translation parts (eight Codex calls), reading the 229 supported Japanese cues and omitting the 16 previously unresolved groups. Exact no-network replay verified all four translation receipts and 229 first-pass Korean results. Eight cues requested audio evidence after translation. None of their full intervals was contained in a previously approved targeted-audio window; one overlapped partly. No new ASR was run.
