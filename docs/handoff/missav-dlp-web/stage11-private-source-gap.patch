@@ -1,0 +1,309 @@
+diff --git a/stage11_cli_candidate_offline/codex_only_title.py b/stage11_cli_candidate_offline/codex_only_title.py
+index 5888531e318f4c68f223c36dec5afd1b53ee0433..ea8b55f2bf9e04f8f3d54a19fe3c64a0e86a5c6c 100644
+--- a/stage11_cli_candidate_offline/codex_only_title.py
++++ b/stage11_cli_candidate_offline/codex_only_title.py
+@@ -13 +13,2 @@ def prepare_codex_source(title, *, staging_root, holding_resolver,
+-                         baseline_transcriber, external_ja_attempt, speaker_evidence_provider=None):
++                         baseline_transcriber, external_ja_attempt, speaker_evidence_provider=None,
++                         private_source_gap_scanner=None):
+@@ -25,0 +27,3 @@ def prepare_codex_source(title, *, staging_root, holding_resolver,
++    if private_source_gap_scanner is not None and (not callable(private_source_gap_scanner)
++            or not callable(stage_source)):
++        raise v2.V2DError("PRIVATE_GAP_SHARED_SOURCE_REQUIRED")
+@@ -27,0 +32 @@ def prepare_codex_source(title, *, staging_root, holding_resolver,
++        gap_reports=[]
+@@ -31,6 +36,11 @@ def prepare_codex_source(title, *, staging_root, holding_resolver,
+-            data=prepare(local,result)
+-            close=getattr(data,"close",None)
+-            if callable(close):
+-                cleanup.callback(close)
+-            staged.append(data)
+-        if share_source:
++            if private_source_gap_scanner is not None:
++                if gap_reports or local.source_snapshot!=snapshot or result.source_snapshot!=snapshot:
++                    raise v2.V2DError("PRIVATE_GAP_SOURCE_MISMATCH")
++                gap_reports.append(private_source_gap_scanner(local,result))
++            if share_source:
++                data=prepare(local,result)
++                close=getattr(data,"close",None)
++                if callable(close):
++                    cleanup.callback(close)
++                staged.append(data)
++        if share_source or private_source_gap_scanner is not None:
+@@ -43,0 +54,6 @@ def prepare_codex_source(title, *, staging_root, holding_resolver,
++        if private_source_gap_scanner is not None:
++            from private_source_gap import validate_gap_report
++            if len(gap_reports)!=1:
++                raise v2.V2DError("PRIVATE_GAP_REPORT_MISSING")
++            report=validate_gap_report(gap_reports[0],baseline)
++            v2._write_exclusive(stage/"private-source-gap-v1.json",v2._wire(report))
+@@ -73 +89,2 @@ def run_private_title(title, *, staging_root, output_directory, holding_resolver
+-                      private_source_omission_limit=None, compact_source_batches=False):
++                      private_source_omission_limit=None, compact_source_batches=False,
++                      private_source_gap_scanner=None):
+@@ -84,0 +102 @@ def run_private_title(title, *, staging_root, output_directory, holding_resolver
++        private_source_gap_scanner=private_source_gap_scanner,
+diff --git a/stage11_cli_candidate_offline/private_source_gap.py b/stage11_cli_candidate_offline/private_source_gap.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..79e7b82583b77a243e630c4d481691f51fa14a16
+--- /dev/null
++++ b/stage11_cli_candidate_offline/private_source_gap.py
+@@ -0,0 +1,136 @@
++"""Bounded private source-gap nomination, never subtitle creation."""
++from dataclasses import asdict
++import hashlib
++
++from teddy_discovery_asr_artifact import serialize_asr_result
++from teddy_discovery_stage11_v2d import V2DError
++from teddy_discovery_targeted_asr_window import TargetedASRWindow
++from teddy_discovery_targeted_second_evidence_runner import build_targeted_audio_window_provider
++
++SCHEMA="stage11-private-source-gap-v1"
++MAX_CORES=4
++MIN_CORE_MS=4000
++MAX_CORE_MS=15000
++MAX_CONTEXT_MS=70000
++CROPS=((1250,500),(500,2250))
++VAD_THRESHOLD=.28
++MIN_SIGNAL_MS=400
++MIN_SHARED_MS=160
++EXISTING_CUE_GUARD_MS=150
++
++def _require(ok, code):
++    if not ok:
++        raise V2DError(code)
++
++def _merge(rows):
++    out=[]
++    for a,b in sorted(rows):
++        if a>=b:
++            continue
++        if out and a<=out[-1][1]:
++            out[-1]=(out[-1][0],max(out[-1][1],b))
++        else:
++            out.append((a,b))
++    return out
++
++def _subtract(rows, exclusions):
++    for u,v in exclusions:
++        rows=_merge([(a,b) for x,y in rows
++                     for a,b in ((x,min(u,y)),(max(v,x),y))])
++    return rows
++
++def _total(rows):
++    return sum(b-a for a,b in rows)
++
++def _validate_cores(cores):
++    _require(type(cores) is tuple and 0<len(cores)<=MAX_CORES,
++             "PRIVATE_GAP_SCAN_BUDGET")
++    end=-1
++    total=0
++    for row in cores:
++        _require(type(row) is tuple and len(row)==2 and all(type(x) is int for x in row),
++                 "PRIVATE_GAP_SCAN_WINDOW")
++        a,b=row
++        _require(a>=0 and a>=end and MIN_CORE_MS<=b-a<=MAX_CORE_MS,
++                 "PRIVATE_GAP_SCAN_WINDOW")
++        end=b
++        total+=sum(b-max(0,a-l)+r for l,r in CROPS)
++    _require(total<=MAX_CONTEXT_MS,"PRIVATE_GAP_SCAN_BUDGET")
++    return cores
++
++def _vad(samples):
++    from faster_whisper.vad import VadOptions, get_speech_timestamps
++    return get_speech_timestamps(samples,VadOptions(threshold=VAD_THRESHOLD,speech_pad_ms=0),
++                                 sampling_rate=16000)
++
++def _read_voice(chunk,u,v,detect):
++    _require(chunk.start_ms==u and chunk.end_ms==v and chunk.sample_rate==16000
++             and len(chunk.samples)==(v-u)*16,"PRIVATE_GAP_AUDIO_BINDING")
++    rows=detect(chunk.samples)
++    _require(type(rows) is list and len(rows)<=200,"PRIVATE_GAP_VAD_RESULT")
++    times=[]
++    end=0
++    for row in rows:
++        _require(type(row) is dict and set(row)=={"start","end"}
++                 and all(type(x) is int for x in row.values())
++                 and end<=row["start"]<row["end"]<=len(chunk.samples),
++                 "PRIVATE_GAP_VAD_RESULT")
++        end=row["end"]
++        times.append((u+(row["start"]+15)//16,u+end//16))
++    return _merge(times)
++
++def build_private_source_gap_scanner(*, cores, voice_activity_detector=_vad,
++                                     audio_provider_factory=build_targeted_audio_window_provider):
++    """Scan preselected bounded source cores, independent of ASR coverage."""
++    cores=_validate_cores(cores)
++    def scan(local,baseline):
++        _require(local.source_snapshot==baseline.source_snapshot,"PRIVATE_GAP_SOURCE_MISMATCH")
++        fingerprint=hashlib.sha256(serialize_asr_result(baseline)).hexdigest()
++        provide=audio_provider_factory(local)
++        rows=[]
++        for i,(a,b) in enumerate(cores,1):
++            existing=_merge((max(a,s.start_ms-EXISTING_CUE_GUARD_MS),
++                             min(b,s.end_ms+EXISTING_CUE_GUARD_MS)) for s in baseline.segments
++                            if s.start_ms-EXISTING_CUE_GUARD_MS<b and
++                            s.end_ms+EXISTING_CUE_GUARD_MS>a)
++            voices=[]
++            for l,r in CROPS:
++                u,v=max(0,a-l),b+r
++                chunk=provide(TargetedASRWindow(u,v,(str(i),)))
++                signal=_read_voice(chunk,u,v,voice_activity_detector)
++                voices.append(_subtract(_merge((max(a,x),min(b,y)) for x,y in signal),existing))
++            shared=_merge((max(x,u),min(y,v)) for x,y in voices[0] for u,v in voices[1])
++            counts=list(map(_total,voices))
++            common=_total(shared)
++            nominate=min(counts)>=MIN_SIGNAL_MS and common>=MIN_SHARED_MS
++            rows.append({"core_ms":[a,b],"uncovered_voice_ms":counts,"common_voice_ms":common,
++                         "state":"RECHECK_CANDIDATE" if nominate else "INSUFFICIENT_SIGNAL"})
++        return {"schema":SCHEMA,"source_snapshot":asdict(baseline.source_snapshot),
++                "baseline_sha256":fingerprint,"checks":rows,"stage12_publish_eligible":False}
++    return scan
++
++def validate_gap_report(report, baseline):
++    """Keep private evidence bound and prohibit arbitrary text or timings."""
++    _require(type(report) is dict and set(report)=={
++        "schema","source_snapshot","baseline_sha256","checks","stage12_publish_eligible"}
++        and report["schema"]==SCHEMA and report["stage12_publish_eligible"] is False
++        and report["source_snapshot"]==asdict(baseline.source_snapshot)
++        and report["baseline_sha256"]==hashlib.sha256(serialize_asr_result(baseline)).hexdigest()
++        and type(report["checks"]) is list and 0<len(report["checks"])<=MAX_CORES,
++        "PRIVATE_GAP_REPORT_INVALID")
++    scopes=[]
++    for row in report["checks"]:
++        _require(type(row) is dict and set(row)=={
++            "core_ms","uncovered_voice_ms","common_voice_ms","state"},
++            "PRIVATE_GAP_REPORT_INVALID")
++        scope,counts,common=row["core_ms"],row["uncovered_voice_ms"],row["common_voice_ms"]
++        _require(type(scope) is list and len(scope)==2 and all(type(x) is int for x in scope)
++                 and type(counts) is list and len(counts)==2 and all(type(x) is int for x in counts)
++                 and all(0<=x<=scope[1]-scope[0] for x in counts)
++                 and type(common) is int and 0<=common<=min(counts),
++                 "PRIVATE_GAP_REPORT_INVALID")
++        expected="RECHECK_CANDIDATE" if min(counts)>=MIN_SIGNAL_MS and common>=MIN_SHARED_MS else "INSUFFICIENT_SIGNAL"
++        _require(row["state"]==expected,"PRIVATE_GAP_REPORT_INVALID")
++        scopes.append(tuple(scope))
++    _validate_cores(tuple(scopes))
++    return report
+diff --git a/stage11_cli_candidate_offline/test_private_source_gap.py b/stage11_cli_candidate_offline/test_private_source_gap.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..36682916074b08a2238204546476679ad51d7410
+--- /dev/null
++++ b/stage11_cli_candidate_offline/test_private_source_gap.py
+@@ -0,0 +1,116 @@
++from copy import deepcopy
++from pathlib import Path
++from tempfile import TemporaryDirectory
++from types import SimpleNamespace
++import json
++import unittest
++
++from private_source_gap import build_private_source_gap_scanner, validate_gap_report
++from codex_only_title import run_private_title
++from codex_synthetic_candidate_cli import fixture, TITLE, INSTRUCTION
++from test_codex_queue_candidate import QueueModel
++from teddy_discovery_stage11_codex_settings import Stage11CodexSettings
++from teddy_discovery_stage11_v2d import V2DError
++
++
++def make_scanner(cores, abs_signals):
++    times=iter(abs_signals)
++    seen=[]
++    def audio_factory(local):
++        def provide(w):
++            seen.append(w)
++            return SimpleNamespace(start_ms=w.start_ms,end_ms=w.end_ms,sample_rate=16000,
++                                   samples=range(0,16*(w.end_ms-w.start_ms)))
++        return provide
++    def detector(_):
++        offset=seen[-1].start_ms
++        return [{"start":16*(a-offset),"end":16*(b-offset)} for a,b in next(times)]
++    return build_private_source_gap_scanner(cores=cores,voice_activity_detector=detector,
++        audio_provider_factory=audio_factory),seen
++
++
++class PrivateGapTest(unittest.TestCase):
++    def setUp(self):
++        self.base,self.binding=fixture()
++        self.local=SimpleNamespace(source_snapshot=self.base.source_snapshot)
++
++    def test_sparse_candidate_vs_unstable_crops(self):
++        scan,seen=make_scanner(((30000,35000),(40000,45000)),
++            (((31000,31800),),((31200,31900),),((40100,40600),),((41200,41700),)))
++        r=validate_gap_report(scan(self.local,self.base),self.base)
++        self.assertEqual([x["state"] for x in r["checks"]],
++                         ["RECHECK_CANDIDATE","INSUFFICIENT_SIGNAL"])
++        self.assertEqual(r["checks"][0]["common_voice_ms"],600)
++        self.assertEqual(len(seen),4)
++        self.assertIs(r["stage12_publish_eligible"],False)
++
++    def test_baseline_guard_removes_known_voice(self):
++        seg=self.base.segments[0]
++        actual=((seg.start_ms,seg.end_ms),)
++        scan,_=make_scanner(((0,8000),),(actual,actual))
++        report=scan(self.local,self.base)
++        self.assertEqual(report["checks"][0]["uncovered_voice_ms"],[0,0])
++
++    def test_overlap_bool_and_total_budget_rejected(self):
++        for cores in (((0,6000),(5000,11000)),((False,6000),),
++                      ((1000,16000),(20000,35000),(40000,55000)),()):
++            with self.subTest(cores=cores),self.assertRaises(V2DError):
++                make_scanner(cores,())
++
++    def test_validates_snapshot_and_cut_bounds_first(self):
++        scan,seen=make_scanner(((30000,35000),),(((31000,36000),),()))
++        with self.assertRaisesRegex(V2DError,"PRIVATE_GAP_SOURCE_MISMATCH"):
++            scan(SimpleNamespace(source_snapshot=None),self.base)
++        self.assertEqual(seen,[])
++        with self.assertRaisesRegex(V2DError,"PRIVATE_GAP_VAD_RESULT"):
++            scan(self.local,self.base)
++
++    def test_report_tampering_has_no_fallback(self):
++        scan,_=make_scanner(((30000,35000),),(((31000,31800),),((31000,31800),)))
++        r=scan(self.local,self.base)
++        for key,mut in (("stage12_publish_eligible",True),("baseline_sha256","0"*64),
++                        ("transcript","not allowed"),("checks",[])):
++            changed=deepcopy(r);changed[key]=mut
++            with self.assertRaises(V2DError):validate_gap_report(changed,self.base)
++
++    def test_actual_private_entry_in_scan_only_and_default_modes(self):
++        from test_private_late_audio import LateModel
++        with TemporaryDirectory() as temp:
++            d=Path(temp)
++            outputs=[]
++            for enable in (False,True):
++                root=d/str(enable);root.mkdir()
++                stage,out=root/"stage",root/"out"
++                for p in (stage,out): p.mkdir(mode=0o700)
++                scan,seen=make_scanner(((30000,35000),),(((31000,31800),),((31000,31800),)))
++                class Source:
++                    def __call__(_self,video):return self.base
++                    def with_prepared_source(_self,video,callback):
++                        callback(self.local,self.base)
++                        return self.base
++                result=run_private_title(TITLE,staging_root=stage,output_directory=out,
++                    holding_resolver=self.binding.holding_resolver,baseline_transcriber=Source(),
++                    external_ja_attempt=self.binding.external_ja_attempt,claim_token=1,
++                    settings=Stage11CodexSettings("mock","medium","a"*64),execute=LateModel(flags=()),
++                    translation_instruction=INSTRUCTION,max_calls=14,max_wall_seconds=600,
++                    compact_source_batches=True,private_source_omission_limit=2,
++                    private_source_gap_scanner=scan if enable else None)
++                self.assertEqual(result.state,"PRIVATE_PROVISIONAL_SRT_READY",result.reason_code)
++                report=stage/"private-source-gap-v1.json"
++                self.assertEqual(report.exists(),enable)
++                self.assertEqual(len(seen),2 if enable else 0)
++                if enable:
++                    self.assertEqual(json.loads(report.read_bytes())["checks"][0]["state"],"RECHECK_CANDIDATE")
++                outputs.append([(out/name).read_bytes() for name in ("clean-ja-v1.srt","clean-ko-v1.srt")])
++            self.assertEqual(*outputs)
++
++    def test_missing_shared_capture_fails_closed(self):
++        from codex_only_title import prepare_codex_source
++        with TemporaryDirectory() as temp:
++            scan,_=make_scanner(((30000,35000),),())
++            with self.assertRaisesRegex(V2DError,"PRIVATE_GAP_SHARED_SOURCE_REQUIRED"):
++                prepare_codex_source(TITLE,staging_root=Path(temp),
++                    holding_resolver=self.binding.holding_resolver,
++                    baseline_transcriber=self.binding.baseline_transcriber,
++                    external_ja_attempt=self.binding.external_ja_attempt,
++                    private_source_gap_scanner=scan)
