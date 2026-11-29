@@ -1,5 +1,11 @@
 # Teddy Downloader / missav-dlp-web — CURRENT HANDOFF
 
+## 2026-11-29 KST | S11-MVP001: limited scene-context check did not clear omission
+
+- The owner authorized the conditional private viewing workflow. A readback-bound omission-impact check tested 10 previously uncertain cue pairs as 8 consecutive-cue spans, using only retained Japanese and Korean context. It sent up to four retained cues on each side within 60 seconds, without the omitted dialogue, audio/video, or identifying metadata. Five spans lacked retained context on at least one side.
+- One scoped Codex call (16.23 seconds, no new audio inference) returned insufficient evidence across all eight spans, including the three-cue cluster. The exact response receipt and binding passed readback. No confirmed break and no verified safe omission from this check; insufficient is not a quality pass.
+- Retain the prior four KEEP decisions and all prior evidence; no new omission, viewing SRT, NAS/Jellyfin change, deployment, or FNS-258 run. Do not repeat the same experiment to get a pass. If a private provisional playback exception is elected, label the unknowns and keep it distinct from Stage11/Stage12 acceptance and publishing.
+
 ## 2026-11-29 KST | S11-MVP001: bounded internal audio follow-up; semantic HOLD remains
 
 - Scoped nine windows / 53.640 seconds: one verified earlier window reused, eight new internal CUDA attempts with no repeat. The first request returned from inference but the external-JA artifact writer rejected a private review ID before recording the response. Corrected the isolated writer to preserve typed results under the private review namespace. All seven unattempted windows (45.180 seconds) then produced source-bound, time-validated records, eight segments in 201.08 seconds. No CPU fallback, model change, raw media export, or operations change.
