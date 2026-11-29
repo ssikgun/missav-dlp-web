@@ -1,0 +1,124 @@
+diff --git a/stage11_cli_candidate_offline/codex_only_title.py b/stage11_cli_candidate_offline/codex_only_title.py
+index ba421c3cd1ea1b8ddeb14f8c22e7c78d3a1272c7..899228099efa421a9f1ab24f9315c83c11959e7e 100644
+--- a/stage11_cli_candidate_offline/codex_only_title.py
++++ b/stage11_cli_candidate_offline/codex_only_title.py
+@@ -106 +106,2 @@ def run_private_title(title, *, staging_root, output_directory, holding_resolver
+-                      private_source_gap_scanner=None, private_auto_gap=None):
++                      private_source_gap_scanner=None, private_auto_gap=None,
++                      private_phase_audit=False):
+@@ -120 +121,5 @@ def run_private_title(title, *, staging_root, output_directory, holding_resolver
+-    return run_codex_v2(plan,settings=settings,execute=execute,
++    phase_diagnostics=None
++    if private_phase_audit is True:
++        from private_phase_stop_audit import phase_stop_audit
++        phase_diagnostics=phase_stop_audit(stage)
++    return run_codex_v2(plan,settings=settings,execute=execute,phase_diagnostics=phase_diagnostics,
+diff --git a/stage11_cli_candidate_offline/private_phase_stop_audit.py b/stage11_cli_candidate_offline/private_phase_stop_audit.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..b1cbc241ba6ff7e36cb5c067c73283e1e2df8df7
+--- /dev/null
++++ b/stage11_cli_candidate_offline/private_phase_stop_audit.py
+@@ -0,0 +1,41 @@
++"""Opt-in, content-free private failure evidence; does not permit retry."""
++import re
++
++from codex_only_v2 import PHASE_LABELS
++from prototype import CandidateError
++import teddy_discovery_stage11_v2d as v2
++
++_REASONS={
++    "deadline exceeded; no retry":"DEADLINE",
++    "execution failed; no retry":"PROCESS_EXIT_NONZERO",
++    "CODEX_RUNTIME_CHECK_OR_EXECUTION_FAILED":"RUNTIME_FAILURE",
++    "missing process evidence":"PROCESS_EVIDENCE_MISSING",
++    "event/result byte limit":"PROCESS_BYTE_LIMIT",
++    "unexpected tool or item activity":"UNEXPECTED_ITEM",
++    "unexpected CLI event":"UNEXPECTED_EVENT",
++    "one completed turn required":"INCOMPLETE_TURN",
++    "invalid JSON":"INVALID_JSON",
++    "duplicate JSON key":"DUPLICATE_JSON_KEY",
++    "non-finite JSON value":"NONFINITE_JSON",
++    "invalid phase wrapper":"INVALID_WRAPPER",
++    "private phase receipt differs":"RECEIPT_MISMATCH",
++    "private phase previously attempted":"ALREADY_ATTEMPTED",
++}
++
++def phase_stop_audit(directory):
++    """Retain only allowlisted codes; never serialize raw result or exception text."""
++    directory=v2._private_dir(directory)
++    def note(event,phase,error):
++        if event!="validation":
++            return
++        name="OTHER"
++        if type(phase) is str and (phase in PHASE_LABELS
++                   or re.fullmatch(r"(?:v2d-triage-chunk|global-scan|repair)-[0-9]{1,5}",phase)):
++            name=phase
++        reason="OTHER_VALIDATION"
++        if type(error) is CandidateError and len(error.args)==1 and type(error.args[0]) is str:
++            reason=_REASONS.get(error.args[0],reason)
++        v2._write_exclusive(directory/"private-codex-phase-stop-v1.json",v2._wire({
++            "schema":"stage11-private-codex-phase-stop-v1","phase":name,"reason":reason,
++            "retry_authorized":False,"stage12_publish_eligible":False}))
++    return note
+diff --git a/stage11_cli_candidate_offline/test_private_phase_stop_audit.py b/stage11_cli_candidate_offline/test_private_phase_stop_audit.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..9fb29dbef2fe88d51252351dbb603a96d9a00ebf
+--- /dev/null
++++ b/stage11_cli_candidate_offline/test_private_phase_stop_audit.py
+@@ -0,0 +1,56 @@
++from pathlib import Path
++from tempfile import TemporaryDirectory
++import json
++import unittest
++
++from codex_only_title import run_private_title
++from codex_synthetic_candidate_cli import fixture,TITLE,INSTRUCTION
++from private_phase_stop_audit import phase_stop_audit
++from prototype import CandidateError,Execution
++from test_private_late_audio import LateModel
++from test_prototype import EVENTS
++from teddy_discovery_stage11_codex_settings import Stage11CodexSettings
++
++
++class PhaseStopTest(unittest.TestCase):
++    def test_unknown_diagnostics_never_copy_strings(self):
++        with TemporaryDirectory() as t:
++            d=Path(t); note=phase_stop_audit(d)
++            note("split","sensitive",{"raw":"sensitive"})
++            self.assertEqual(list(d.iterdir()),[])
++            note("validation","private-local-media",CandidateError("private subtitle text"))
++            raw=(d/"private-codex-phase-stop-v1.json").read_text()
++            self.assertNotIn("private-local-media",raw)
++            self.assertNotIn("private subtitle text",raw)
++            self.assertEqual(json.loads(raw)["reason"],"OTHER_VALIDATION")
++
++    def test_real_private_entry_holds_and_records_allowlisted_final_error(self):
++        for enabled in (False,True):
++            with self.subTest(enabled=enabled),TemporaryDirectory() as t:
++                d=Path(t);stage,out=d/"stage",d/"out"
++                for p in (stage,out):p.mkdir(mode=0o700)
++                baseline,source=fixture()
++                model=LateModel(flags=())
++                failures=[]
++                def execute(req):
++                    if b"V2D_SOURCE_BOUND_INPUT=" in req.prompt:
++                        failures.append(1)
++                        return Execution(0,EVENTS,b"invalid result with private text")
++                    return model(req)
++                result=run_private_title(TITLE,staging_root=stage,output_directory=out,
++                    holding_resolver=source.holding_resolver,baseline_transcriber=source.baseline_transcriber,
++                    external_ja_attempt=source.external_ja_attempt,claim_token=1,
++                    settings=Stage11CodexSettings("mock","medium","a"*64),execute=execute,
++                    translation_instruction=INSTRUCTION,max_calls=14,max_wall_seconds=600,
++                    compact_source_batches=True,private_source_omission_limit=2,
++                    private_phase_audit=enabled)
++                self.assertEqual(failures,[1])
++                self.assertIn("CODEX_PHASE_STOP:",result.reason_code)
++                self.assertFalse(list(out.glob("*.srt")))
++                file=stage/"private-codex-phase-stop-v1.json"
++                self.assertEqual(file.exists(),enabled)
++                if enabled:
++                    raw=file.read_text()
++                    self.assertNotIn("private text",raw)
++                    found=json.loads(raw)
++                    self.assertEqual((found["reason"],found["retry_authorized"]),("INVALID_JSON",False))

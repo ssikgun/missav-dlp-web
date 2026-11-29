@@ -1,0 +1,81 @@
+diff --git a/stage11_cli_candidate_offline/private_auto_gap.py b/stage11_cli_candidate_offline/private_auto_gap.py
+index 1205bf23b521d3419f7a27646889c4c528ba9d93..c653aa936fe6dda807b398a88ce27a48c16e64bf 100644
+--- a/stage11_cli_candidate_offline/private_auto_gap.py
++++ b/stage11_cli_candidate_offline/private_auto_gap.py
+@@ -10 +9,0 @@ from teddy_discovery_targeted_asr_window import TargetedASRWindow
+-from teddy_discovery_targeted_second_evidence_runner import build_targeted_audio_window_provider
+@@ -107,0 +107,35 @@ def _laconic_hypotheses(segments,baseline,a,b):
++def _capture_ranked_audio(local,baseline,ranked,decoder,check_deadline):
++    """Collect small absolute crop unions in one sequential pass, not one decode per crop."""
++    import numpy as np
++    plan=tuple(sorted((a-max(x for x,_ in CROPS),b+max(y for _,y in CROPS))
++                      for a,b in ranked))
++    buffers=[[] for _ in plan]
++    last=0
++    with closing(iter(decoder(local,chunk_seconds=30))) as stream:
++        for chunk in stream:
++            check_deadline()
++            lo=chunk.start_ms*16
++            hi=lo+len(chunk.samples)
++            _require(type(chunk) is ASRAudioChunk and chunk.source_snapshot==baseline.source_snapshot
++                     and chunk.sample_rate==16000 and lo==last
++                     and abs(hi-16*chunk.end_ms)<=15,"PRIVATE_AUTO_GAP_AUDIO_BINDING")
++            last=hi
++            for i,(a,b) in enumerate(plan):
++                x,y=max(lo,a*16),min(hi,b*16)
++                if x<y:
++                    buffers[i].append(chunk.samples[x-lo:y-lo].copy())
++            if hi>=plan[-1][1]*16:
++                break
++    data=[]
++    for (a,b),pieces in zip(plan,buffers,strict=True):
++        _require(sum(len(x) for x in pieces)==16*(b-a),"PRIVATE_AUTO_GAP_AUDIO_BINDING")
++        data.append(np.concatenate(pieces))
++    def provide(window):
++        a,b=window.start_ms,window.end_ms
++        matches=[(i,x) for i,(x,y) in enumerate(plan) if x<=a<b<=y]
++        _require(len(matches)==1,"PRIVATE_AUTO_GAP_AUDIO_BINDING")
++        i,x=matches[0]
++        return ASRAudioChunk(baseline.source_snapshot,a,b,16000,data[i][16*(a-x):16*(b-x)])
++    return provide
++
++
+@@ -109 +143 @@ def build_private_auto_gap(*, transport, detect=_vad, decoder=iter_audio_chunks,
+-                           audio_factory=build_targeted_audio_window_provider,
++                           audio_factory=None,
+@@ -139,0 +174 @@ def build_private_auto_gap(*, transport, detect=_vad, decoder=iter_audio_chunks,
++        provide=None
+@@ -140,0 +176,4 @@ def build_private_auto_gap(*, transport, detect=_vad, decoder=iter_audio_chunks,
++            def check_deadline():
++                _require(now()-t<DISCOVERY_WALL_SECONDS,"PRIVATE_AUTO_GAP_SCAN_BUDGET_OR_TIMELINE")
++            provide=(_capture_ranked_audio(local,baseline,ranked,decoder,check_deadline)
++                     if audio_factory is None else audio_factory(local))
+@@ -142 +181 @@ def build_private_auto_gap(*, transport, detect=_vad, decoder=iter_audio_chunks,
+-                  voice_activity_detector=detect,audio_provider_factory=audio_factory)
++                  voice_activity_detector=detect,audio_provider_factory=lambda _:provide)
+@@ -150 +188,0 @@ def build_private_auto_gap(*, transport, detect=_vad, decoder=iter_audio_chunks,
+-            provide=audio_factory(local)
+diff --git a/stage11_cli_candidate_offline/test_private_auto_gap.py b/stage11_cli_candidate_offline/test_private_auto_gap.py
+index 82f7942d1a27443793d776e9ae628c3654ae532b..cf855f9b5336860ffa44464a7bd37abe10a956f9 100644
+--- a/stage11_cli_candidate_offline/test_private_auto_gap.py
++++ b/stage11_cli_candidate_offline/test_private_auto_gap.py
+@@ -148,0 +149,19 @@ class AutoGapTest(unittest.TestCase):
++
++    def test_ranked_crops_use_one_stream_and_verify_boundaries(self):
++        from private_auto_gap import _capture_ranked_audio
++        from teddy_discovery_targeted_asr_window import TargetedASRWindow
++        calls=[]
++        def decoder(local,*,chunk_seconds):
++            calls.append("open")
++            for a,b,value in ((0,30000,0),(30000,60000,.25),(60000,90000,-.25),(90000,120000,.50)):
++                calls.append(a)
++                yield ASRAudioChunk(self.base.source_snapshot,a,b,16000,
++                    np.full(16*(b-a),value,dtype=np.float32))
++        provide=_capture_ranked_audio(self.local,self.base,((28000,34000),(62000,68000)),
++                                     decoder,lambda:None)
++        self.assertEqual(calls,["open",0,30000,60000])
++        audio=provide(TargetedASRWindow(29000,35000,("1",))).samples
++        self.assertTrue(np.all(audio[:16000]==0))
++        self.assertTrue(np.all(audio[16000:]==.25))
++        with self.assertRaisesRegex(V2DError,"PRIVATE_AUTO_GAP_AUDIO_BINDING"):
++            provide(TargetedASRWindow(32000,50000,("1",)))

@@ -1,0 +1,70 @@
+diff --git a/stage11_cli_candidate_offline/private_auto_gap.py b/stage11_cli_candidate_offline/private_auto_gap.py
+index 9cad0685a3c428cb786fa0b5f8cec61bbd5da90a..1205bf23b521d3419f7a27646889c4c528ba9d93 100644
+--- a/stage11_cli_candidate_offline/private_auto_gap.py
++++ b/stage11_cli_candidate_offline/private_auto_gap.py
+@@ -22,0 +23,2 @@ MIN_RANK_VOICE_MS=400
++SHORT_SIGNAL_MAX_MS=SCOPE_MS//2
++TIME_BANDS=4
+@@ -29 +31 @@ class PreparedAutoGap:
+-def _rank_cores(duration, voice, baseline):
++def _rank_choices(duration, voice, baseline):
+@@ -51,0 +54,3 @@ def _rank_cores(duration, voice, baseline):
++    if not ranked:
++        return ()
++    strongest=sorted(ranked,key=lambda x:(-x[0],x[1]))
+@@ -53,4 +58,16 @@ def _rank_cores(duration, voice, baseline):
+-    for _,a,b in sorted(ranked,key=lambda x:(-x[0],x[1])):
+-        if all(abs(a-u)>=RANK_SEPARATION_MS for u,_ in out):
+-            out.append((a,b))
+-        if len(out)==MAX_CORES:
++    def band(row):
++        return min(TIME_BANDS-1,((row[1]+row[2])//2)*TIME_BANDS//duration)
++    def distinct(row):
++        return all(abs(row[1]-x[1])>=RANK_SEPARATION_MS for x,_ in out)
++    def append(row,role):
++        out.append((row,role))
++    append(strongest[0],"PRIMARY")
++    # Guarantee one short, uncovered signal a chance without reducing VAD thresholds
++    # or giving weak audio permission to materialize a subtitle.
++    short=[row for row in strongest if MIN_RANK_VOICE_MS<=row[0]<=SHORT_SIGNAL_MAX_MS and distinct(row)]
++    if short:
++        decision=min(short,key=lambda x:(band(x)==band(strongest[0]),-x[0],x[1]))
++        append(decision,"SHORT_SIGNAL")
++    while len(out)<MAX_CORES:
++        eligible=[row for row in strongest if distinct(row)]
++        if not eligible:
+@@ -58 +75,7 @@ def _rank_cores(duration, voice, baseline):
+-    return tuple(out)
++        represented={band(row) for row,_ in out}
++        next_row=min(eligible,key=lambda x:(band(x) in represented,-x[0],x[1]))
++        append(next_row,"TIME_DIVERSITY")
++    return tuple(((a,b),role) for (_,a,b),role in out)
++
++def _rank_cores(duration,voice,baseline):
++    return tuple(pair for pair,_ in _rank_choices(duration,voice,baseline))
+@@ -113 +136,3 @@ def build_private_auto_gap(*, transport, detect=_vad, decoder=iter_audio_chunks,
+-        ranked=_rank_cores(duration,voices,baseline)
++        choices=_rank_choices(duration,voices,baseline)
++        ranked=tuple(x for x,_ in choices)
++        roles=dict(choices)
+@@ -120 +145,2 @@ def build_private_auto_gap(*, transport, detect=_vad, decoder=iter_audio_chunks,
+-        per_core={tuple(row["core_ms"]):row for row in rows}
++        per_core={tuple(row["core_ms"]):{**row,"selection":roles[tuple(row["core_ms"])]}
++                  for row in rows}
+diff --git a/stage11_cli_candidate_offline/test_private_auto_gap.py b/stage11_cli_candidate_offline/test_private_auto_gap.py
+index c63acb20d795bf9e2e9f8f6e3681ed002545c77c..82f7942d1a27443793d776e9ae628c3654ae532b 100644
+--- a/stage11_cli_candidate_offline/test_private_auto_gap.py
++++ b/stage11_cli_candidate_offline/test_private_auto_gap.py
+@@ -136,0 +137,12 @@ class AutoGapTest(unittest.TestCase):
++
++    def test_short_signal_and_time_diversity_are_not_crowded_out(self):
++        from private_auto_gap import _rank_choices
++        voice=[(m,m+6000) for m in (30000,80000,130000,180000,230000,645000)]
++        voice.extend([(1350000,1351000),(1550000,1550200)])
++        roles=_rank_choices(1600000,voice,self.base)
++        self.assertEqual([role for _,role in roles][:2],["PRIMARY","SHORT_SIGNAL"])
++        picked,_=roles[1]
++        self.assertTrue(picked[0]<1350000<1351000<picked[1])
++        self.assertEqual(len(roles),4)
++        self.assertTrue(any(600000<a<700000 for (a,_),_ in roles))
++        self.assertFalse(any(a<=1550000<b for (a,b),_ in roles))
