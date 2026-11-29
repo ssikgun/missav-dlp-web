@@ -1,5 +1,10 @@
 # Teddy Downloader / missav-dlp-web — CURRENT HANDOFF
 
+## 2026-11-29 KST | S11-MVP001: late semantic readjudication recorded
+
+- The six approved GPU evidence windows had already passed artifact and linkage validation. Four bounded Codex batches revisited exactly eight affected Japanese groups, accepted supported output for four, and retained uncertainty for four. All 238 unaffected adjudications, including the 16 earlier omissions, remained exact. The 229 original first-pass translations are retained and not overwritten. The 86-second readjudication made zero new ASR requests.
+- HOLD before changed-row translation and final coherence or subtitle generation. Do not force an uncertain line through final review or silently add to the approved omissions. No publication, operation change, or deployment. Overall automation, final speaker and linebreak validation, Japanese/Korean final quality and real sync are not established.
+
 ## 2026-11-29 KST | S11-MVP001: approved late acoustic evidence validated
 
 - Existing internal GPU Whisper completed only the six approved windows (73.4 seconds total) for eight previously flagged cues; no external media or model call in that phase. A private observational summary failed because it paired eight source bindings with six window-level statuses one-to-one. The raw typed artifact had already been saved. Exact offline recovery validated original bytes, all six window results and all eight source projections against the frozen request, and persisted/read back the normal artifact/linkage pair. No ASR repeat.
