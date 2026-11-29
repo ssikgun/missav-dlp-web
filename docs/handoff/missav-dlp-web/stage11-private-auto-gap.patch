@@ -1,0 +1,342 @@
+diff --git a/stage11_cli_candidate_offline/codex_only_title.py b/stage11_cli_candidate_offline/codex_only_title.py
+index ea8b55f2bf9e04f8f3d54a19fe3c64a0e86a5c6c..ba421c3cd1ea1b8ddeb14f8c22e7c78d3a1272c7 100644
+--- a/stage11_cli_candidate_offline/codex_only_title.py
++++ b/stage11_cli_candidate_offline/codex_only_title.py
+@@ -14 +14 @@ def prepare_codex_source(title, *, staging_root, holding_resolver,
+-                         private_source_gap_scanner=None):
++                         private_source_gap_scanner=None, private_auto_gap=None):
+@@ -29,0 +30,4 @@ def prepare_codex_source(title, *, staging_root, holding_resolver,
++    if private_auto_gap is not None and (private_source_gap_scanner is not None
++            or not callable(stage_source) or type(private_auto_gap) is not tuple
++            or len(private_auto_gap)!=2 or not all(map(callable,private_auto_gap))):
++        raise v2.V2DError("PRIVATE_AUTO_GAP_SHARED_SOURCE_REQUIRED")
+@@ -32,0 +37 @@ def prepare_codex_source(title, *, staging_root, holding_resolver,
++        auto_gap_prepared=[]
+@@ -39,0 +45,4 @@ def prepare_codex_source(title, *, staging_root, holding_resolver,
++            if private_auto_gap is not None:
++                if auto_gap_prepared or local.source_snapshot!=snapshot or result.source_snapshot!=snapshot:
++                    raise v2.V2DError("PRIVATE_AUTO_GAP_SOURCE_MISMATCH")
++                auto_gap_prepared.append(private_auto_gap[0](local,result))
+@@ -46 +55 @@ def prepare_codex_source(title, *, staging_root, holding_resolver,
+-        if share_source or private_source_gap_scanner is not None:
++        if share_source or private_source_gap_scanner is not None or private_auto_gap is not None:
+@@ -59,0 +69,7 @@ def prepare_codex_source(title, *, staging_root, holding_resolver,
++        if private_auto_gap is not None:
++            if len(auto_gap_prepared)!=1:
++                raise v2.V2DError("PRIVATE_AUTO_GAP_CAPTURE_MISSING")
++            report=private_auto_gap[1](auto_gap_prepared.pop(),baseline)
++            if type(report) is not dict or report.get("stage12_publish_eligible") is not False:
++                raise v2.V2DError("PRIVATE_AUTO_GAP_REPORT_INVALID")
++            v2._write_exclusive(stage/"private-auto-gap-v1.json",v2._wire(report))
+@@ -90 +106 @@ def run_private_title(title, *, staging_root, output_directory, holding_resolver
+-                      private_source_gap_scanner=None):
++                      private_source_gap_scanner=None, private_auto_gap=None):
+@@ -102 +118 @@ def run_private_title(title, *, staging_root, output_directory, holding_resolver
+-        private_source_gap_scanner=private_source_gap_scanner,
++        private_source_gap_scanner=private_source_gap_scanner,private_auto_gap=private_auto_gap,
+diff --git a/stage11_cli_candidate_offline/private_auto_gap.py b/stage11_cli_candidate_offline/private_auto_gap.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..9cad0685a3c428cb786fa0b5f8cec61bbd5da90a
+--- /dev/null
++++ b/stage11_cli_candidate_offline/private_auto_gap.py
+@@ -0,0 +1,158 @@
++"""Private automatic source-gap triage. Reports only, no subtitle authority."""
++from contextlib import closing
++from dataclasses import dataclass
++import time
++import unicodedata
++
++from teddy_discovery_asr import ASRSegment
++from teddy_discovery_asr_audio import ASRAudioChunk, iter_audio_chunks
++from teddy_discovery_targeted_asr_window import TargetedASRWindow
++from teddy_discovery_targeted_second_evidence_runner import build_targeted_audio_window_provider
++from private_source_gap import (_vad, _require, _merge, _subtract, _read_voice,
++    build_private_source_gap_scanner, validate_gap_report, MAX_CORES,
++    EXISTING_CUE_GUARD_MS, CROPS)
++
++SCOPE_MS=6000
++MAX_TRACK_MS=9_000_000
++MAX_VOICE_SPANS=40000
++MAX_CONFIRM=2
++MAX_CONFIRM_MS=12000
++DISCOVERY_WALL_SECONDS=180
++RANK_SEPARATION_MS=45000
++MIN_RANK_VOICE_MS=400
++
++@dataclass(frozen=True)
++class PreparedAutoGap:
++    audit: dict
++    chunks: tuple
++
++def _rank_cores(duration, voice, baseline):
++    start_min=max(l for l,_ in CROPS)
++    start_max=duration-max(r for _,r in CROPS)-SCOPE_MS
++    if start_max<start_min:
++        return ()
++    guards=_merge((max(0,s.start_ms-EXISTING_CUE_GUARD_MS),
++                   min(duration,s.end_ms+EXISTING_CUE_GUARD_MS))
++                  for s in baseline.segments)
++    uncovered=_subtract(_merge(voice),guards)
++    # Rank local spill-free scopes using only speech-like signal not covered by baseline.
++    starts={min(start_max,max(start_min,(a+b-SCOPE_MS)//2)) for a,b in uncovered}
++    ranked=[]
++    i=0
++    for a in sorted(starts):
++        b=a+SCOPE_MS
++        while i<len(uncovered) and uncovered[i][1]<=a:
++            i+=1
++        mass=0
++        j=i
++        while j<len(uncovered) and uncovered[j][0]<b:
++            u,v=uncovered[j];mass+=max(0,min(b,v)-max(a,u));j+=1
++        if mass>=MIN_RANK_VOICE_MS:
++            ranked.append((mass,a,b))
++    out=[]
++    for _,a,b in sorted(ranked,key=lambda x:(-x[0],x[1])):
++        if all(abs(a-u)>=RANK_SEPARATION_MS for u,_ in out):
++            out.append((a,b))
++        if len(out)==MAX_CORES:
++            break
++    return tuple(out)
++
++def _validate_chunk(chunk,baseline,a,b):
++    _require(type(chunk) is ASRAudioChunk and chunk.source_snapshot==baseline.source_snapshot
++             and (chunk.start_ms,chunk.end_ms,chunk.sample_rate)==(a,b,16000)
++             and len(chunk.samples)==16*(b-a),"PRIVATE_AUTO_GAP_AUDIO_BINDING")
++
++def _laconic_hypotheses(segments,baseline,a,b):
++    _require(type(segments) is tuple and len(segments)<=128,
++             "PRIVATE_AUTO_GAP_ASR_SHAPE")
++    guards=_merge((max(a,s.start_ms-EXISTING_CUE_GUARD_MS),
++                   min(b,s.end_ms+EXISTING_CUE_GUARD_MS)) for s in baseline.segments)
++    uncovered=[]
++    for seg in segments:
++        _require(type(seg) is ASRSegment and a<=seg.start_ms<seg.end_ms<=b,
++                 "PRIVATE_AUTO_GAP_ASR_BINDING")
++        # Geometry guard uses actual ASR region, never proposes new timestamps.
++        if _subtract([(seg.start_ms,seg.end_ms)],guards)!=[(seg.start_ms,seg.end_ms)]:
++            continue
++        text=unicodedata.normalize("NFKC",seg.text)
++        kana=sum(0x3041<=ord(c)<=0x309f or 0x30a1<=ord(c)<=0x30fa for c in text)
++        word_chars=[tuple(c for c in unicodedata.normalize("NFKC",w.text)
++                          if unicodedata.category(c)[0] in "LN") for w in seg.words]
++        if kana>=2 and sum(bool(x) for x in word_chars)>=2 and len(set(x for x in word_chars if x))>=2:
++            uncovered.append(seg)
++    return len(uncovered)
++
++def build_private_auto_gap(*, transport, detect=_vad, decoder=iter_audio_chunks,
++                           audio_factory=build_targeted_audio_window_provider,
++                           now=time.monotonic):
++    """Two phases: bounded CPU discovery inside capture; GPU only after baseline closes."""
++    def prepare(local,baseline):
++        _require(local.source_snapshot==baseline.source_snapshot,"PRIVATE_AUTO_GAP_SOURCE_MISMATCH")
++        t=now()
++        duration=0
++        voices=[]
++        with closing(iter(decoder(local,chunk_seconds=30))) as stream:
++            for chunk in stream:
++                a,b=chunk.start_ms,chunk.end_ms
++                _require(a==duration and b>a and b<=MAX_TRACK_MS and now()-t<DISCOVERY_WALL_SECONDS,
++                         "PRIVATE_AUTO_GAP_SCAN_BUDGET_OR_TIMELINE")
++                _require(type(chunk) is ASRAudioChunk and chunk.source_snapshot==baseline.source_snapshot
++                         and chunk.sample_rate==16000 and abs(len(chunk.samples)-16*(b-a))<=15,
++                         "PRIVATE_AUTO_GAP_AUDIO_BINDING")
++                # The terminal decoded chunk can end on a fractional millisecond.
++                n=(len(chunk.samples)//16)*16
++                if n:
++                    v=a+n//16
++                    if n!=len(chunk.samples) or v!=b:
++                        chunk=ASRAudioChunk(baseline.source_snapshot,a,v,16000,chunk.samples[:n])
++                    voices.extend(_read_voice(chunk,a,v,detect))
++                _require(len(voices)<=MAX_VOICE_SPANS,"PRIVATE_AUTO_GAP_SCAN_BUDGET_OR_TIMELINE")
++                duration=b
++        _require(duration>0 and all(s.end_ms<=duration for s in baseline.segments)
++                 and now()-t<DISCOVERY_WALL_SECONDS,"PRIVATE_AUTO_GAP_SCAN_BUDGET_OR_TIMELINE")
++        ranked=_rank_cores(duration,voices,baseline)
++        rows=[]
++        if ranked:
++            scanner=build_private_source_gap_scanner(cores=tuple(sorted(ranked)),
++                  voice_activity_detector=detect,audio_provider_factory=audio_factory)
++            report=validate_gap_report(scanner(local,baseline),baseline)
++            rows=report["checks"]
++        per_core={tuple(row["core_ms"]):row for row in rows}
++        eligible=tuple(x for x in ranked if per_core[x]["state"]=="RECHECK_CANDIDATE")
++        bound=[]
++        if eligible:
++            provide=audio_factory(local)
++            for i,(a,b) in enumerate(eligible[:MAX_CONFIRM],1):
++                chunk=provide(TargetedASRWindow(a,b,(str(i),)))
++                _validate_chunk(chunk,baseline,a,b)
++                bound.append(chunk)
++        _require(now()-t<DISCOVERY_WALL_SECONDS,"PRIVATE_AUTO_GAP_SCAN_BUDGET_OR_TIMELINE")
++        return PreparedAutoGap({"scan_duration_ms":duration,"ranked_cores":len(ranked),
++            "checks":[per_core[x] for x in ranked],"eligible_cores":len(eligible),
++            "stage12_publish_eligible":False},tuple(bound))
++
++    def confirm(prepared,baseline):
++        _require(type(prepared) is PreparedAutoGap
++                 and prepared.audit.get("stage12_publish_eligible") is False
++                 and type(prepared.chunks) is tuple and len(prepared.chunks)<=MAX_CONFIRM
++                 and sum(c.end_ms-c.start_ms for c in prepared.chunks)<=MAX_CONFIRM_MS,
++                 "PRIVATE_AUTO_GAP_CONFIRM_BUDGET")
++        ranked=[tuple(row["core_ms"]) for row in prepared.audit["checks"]
++                if row["state"]=="RECHECK_CANDIDATE"]
++        _require(len(ranked)==prepared.audit["eligible_cores"]
++                 and [(c.start_ms,c.end_ms) for c in prepared.chunks]==ranked[:MAX_CONFIRM],
++                 "PRIVATE_AUTO_GAP_CONFIRM_BINDING")
++        for c in prepared.chunks:
++            _validate_chunk(c,baseline,c.start_ms,c.end_ms)
++        reports=[]
++        if prepared.chunks:
++            transport.read_only_preflight()
++            with transport.session() as active:
++                for c in prepared.chunks:
++                    values=active.transcribe_targeted_chunk(c)
++                    n=_laconic_hypotheses(values,baseline,c.start_ms,c.end_ms)
++                    reports.append({"core_ms":[c.start_ms,c.end_ms],"uncovered_hypotheses":n,
++                         "state":"HYPOTHESIS_ONLY" if n else "NO_USABLE_HYPOTHESIS"})
++        return {**prepared.audit,"asr_requests":len(reports),"asr_checks":reports,
++                "not_rechecked":len(ranked)-len(reports)}
++    return prepare,confirm
+diff --git a/stage11_cli_candidate_offline/test_private_auto_gap.py b/stage11_cli_candidate_offline/test_private_auto_gap.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..c63acb20d795bf9e2e9f8f6e3681ed002545c77c
+--- /dev/null
++++ b/stage11_cli_candidate_offline/test_private_auto_gap.py
+@@ -0,0 +1,136 @@
++from contextlib import contextmanager
++from dataclasses import replace
++from pathlib import Path
++from tempfile import TemporaryDirectory
++from types import SimpleNamespace
++import json
++import unittest
++
++import numpy as np
++from codex_only_title import run_private_title
++from codex_synthetic_candidate_cli import fixture,TITLE,INSTRUCTION
++from private_auto_gap import build_private_auto_gap,_rank_cores
++from test_private_late_audio import LateModel
++from teddy_discovery_asr import ASRSegment,ASRWord
++from teddy_discovery_asr_audio import ASRAudioChunk
++from teddy_discovery_stage11_codex_settings import Stage11CodexSettings
++from teddy_discovery_stage11_v2d import V2DError
++
++
++class AutoGapTest(unittest.TestCase):
++    def setUp(self):
++        self.base,self.binding=fixture()
++        self.local=SimpleNamespace(source_snapshot=self.base.source_snapshot)
++        self.signals=((3700,5100),(40000,41100),(92000,93400),(96000,96450))
++        self.current=None
++        self.events=[]
++        self.bad_result=False
++
++    def detector(self,_):
++        a,b=self.current
++        return [{"start":16*(max(a,x)-a),"end":16*(min(b,y)-a)} for x,y in self.signals
++                if max(a,x)<min(b,y)]
++
++    def chunk(self,a,b):
++        self.current=(a,b)
++        return ASRAudioChunk(self.base.source_snapshot,a,b,16000,np.zeros(16*(b-a),dtype=np.float32))
++
++    def decoder(self,local,*,chunk_seconds):
++        for a,b in ((0,30000),(30000,60000),(60000,90000),(90000,105000)):
++            yield self.chunk(a,b)
++
++    def audio(self,local):
++        return lambda w:self.chunk(w.start_ms,w.end_ms)
++
++    def read_only_preflight(self):
++        self.events.append("preflight")
++
++    @contextmanager
++    def session(self):
++        self.events.append("open")
++        try: yield self
++        finally:self.events.append("close")
++
++    def transcribe_targeted_chunk(self,c):
++        self.events.append((c.start_ms,c.end_ms))
++        a=c.start_ms-1 if self.bad_result else c.start_ms+300
++        b=a+800
++        return (ASRSegment(a,b,"おはよう ございます",
++                (ASRWord(a,a+200,"おはよう"),ASRWord(a+300,b,"ございます"))),)
++
++    def build(self):
++        return build_private_auto_gap(transport=self,detect=self.detector,
++            decoder=self.decoder,audio_factory=self.audio)
++
++    def test_nomination_without_timecodes_and_budget(self):
++        prepare,confirm=self.build()
++        pending=prepare(self.local,self.base)
++        self.assertEqual(self.events,[])
++        r=confirm(pending,self.base)
++        self.assertEqual(r["asr_requests"],2)
++        self.assertEqual(self.events[0:2],["preflight","open"])
++        self.assertEqual(self.events[-1],"close")
++        self.assertEqual(sum(x[1]-x[0] for x in self.events[2:-1]),12000)
++        self.assertTrue(all(x["state"]=="HYPOTHESIS_ONLY" for x in r["asr_checks"]))
++        self.assertFalse(r["stage12_publish_eligible"])
++        self.assertNotIn("おはよう",json.dumps(r,ensure_ascii=False))
++
++    def test_no_activity_skips_preflight_and_worker(self):
++        self.signals=()
++        prepare,confirm=self.build()
++        r=confirm(prepare(self.local,self.base),self.base)
++        self.assertEqual((r["asr_requests"],r["ranked_cores"],self.events),(0,0,[]))
++
++    def test_source_and_response_geometry_fail_closed(self):
++        prepare,confirm=self.build()
++        with self.assertRaisesRegex(V2DError,"PRIVATE_AUTO_GAP_SOURCE_MISMATCH"):
++            prepare(SimpleNamespace(source_snapshot=None),self.base)
++        p=prepare(self.local,self.base)
++        with self.assertRaisesRegex(V2DError,"PRIVATE_AUTO_GAP_CONFIRM_BINDING"):
++            confirm(replace(p,chunks=tuple(reversed(p.chunks))),self.base)
++        self.assertEqual(self.events,[])
++        self.bad_result=True
++        with self.assertRaisesRegex(V2DError,"PRIVATE_AUTO_GAP_ASR_BINDING"): confirm(p,self.base)
++        self.assertEqual(self.events[-1],"close")
++
++    def test_bounds_known_cues_and_short_source(self):
++        self.assertEqual(_rank_cores(6000,[(0,6000)],self.base),())
++        self.assertEqual(_rank_cores(105000,[(3700,5100)],self.base),())
++        self.assertEqual(_rank_cores(105000,list(reversed(self.signals)),self.base),
++                         _rank_cores(105000,self.signals,self.base))
++
++    def test_real_entry_confirms_after_source_capture_and_before_model(self):
++        prepare,confirm=self.build()
++        outer=self
++        closed=False
++        class Source:
++            def __call__(self,video):return outer.base
++            def with_prepared_source(self,video,callback):
++                nonlocal closed
++                callback(outer.local,outer.base)
++                closed=True
++                return outer.base
++        def guarded(prepared,baseline):
++            self.assertTrue(closed)
++            return confirm(prepared,baseline)
++        with TemporaryDirectory() as t:
++            prior=None
++            for active in (False,True):
++                d=Path(t)/str(active);d.mkdir()
++                stage,out=d/"stage",d/"out"
++                for x in (stage,out):x.mkdir(mode=0o700)
++                l=LateModel(flags=())
++                def model(req):
++                    self.assertEqual((stage/"private-auto-gap-v1.json").exists(),active)
++                    return l(req)
++                r=run_private_title(TITLE,staging_root=stage,output_directory=out,
++                    holding_resolver=self.binding.holding_resolver,baseline_transcriber=Source(),
++                    external_ja_attempt=self.binding.external_ja_attempt,claim_token=1,
++                    settings=Stage11CodexSettings("mock","medium","a"*64),execute=model,
++                    translation_instruction=INSTRUCTION,max_calls=14,max_wall_seconds=600,
++                    compact_source_batches=True,private_source_omission_limit=2,
++                    private_auto_gap=(prepare,guarded) if active else None)
++                self.assertEqual(r.state,"PRIVATE_PROVISIONAL_SRT_READY",r.reason_code)
++                generated=tuple((out/x).read_bytes() for x in ("clean-ja-v1.srt","clean-ko-v1.srt"))
++                if prior is None:prior=generated
++                else:self.assertEqual(generated,prior)
