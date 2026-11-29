@@ -1,5 +1,11 @@
 # Stage11 subtitle workstream — active work
 
+## 2026-11-29 KST | S11-MVP001: bounded recovery probe found new candidates in the early blank
+
+- With owner approval, ran the existing internal GPU-only Whisper targeted path over four evidence-selected windows totaling 43.361 seconds within the first title's largest early blank. All four completed in 90.30 seconds (including setup and cleanup) and independently verified one new time-bounded Japanese-script transcription candidate per window; the preserved baseline has no segment in the blank.
+- These are unverified transcript candidates, not confirmed dialogue or subtitle quality. This establishes recoverability worth testing, not that one setting caused the gap. Propose separate, bounded text-only language review before any subtitle change; keep the wider coverage and owner playback gates on HOLD.
+- No Codex invocation, external audio/video transfer, NAS/Jellyfin modification, subtitle replacement, other-title run, or deployment in this probe.
+
 ## 2026-11-29 KST | S11-MVP001: owner playback surfaced an early dialogue-coverage failure
 
 - Owner reported audible dialogue with very sparse subtitles in the first 40 minutes. Read-only source-bound audit: 18 baseline Whisper groups, 16 Japanese pre-preview cues, and 14 cues in each review track (20.56 seconds of display time) in that span. The two review tracks share a 595.772-second blank from 00:20:16.044 to 00:30:11.816. The blank was already present in the pre-preview SRT; Jellyfin packaging and the 10-pair preview omission did not create it.
