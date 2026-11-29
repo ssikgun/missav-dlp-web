@@ -1,5 +1,10 @@
 # Stage11 subtitle workstream — active work
 
+## 2026-11-29 KST | S11-MVP001: approved private playback draft, publishing remains on HOLD
+
+- Owner approved a private, provisional viewing draft. Readback-bound verification excluded exactly the 10 unresolved pairs from the 220-pair preserved review input. Both Japanese and Korean previews contain 210 paired cues with byte-identical retained text/line breaks and timecodes, identical paired timecodes, and zero intra-track time overlap. Only numbering changed. The prior omission ledger and source artifacts remain unchanged.
+- Draft artifacts stay isolated and explicitly ineligible for Stage12. All eight omission spans remain unverified for viewing impact. No actual playback result, final/operational quality pass, unattended pass, external media/subtitle transfer, NAS/Jellyfin placement, or production deployment. FNS-258 must remain unstarted until the owner accepts first-title playback.
+
 ## 2026-11-29 KST | S11-MVP001: limited scene-context check did not clear omission
 
 - The owner authorized the conditional private viewing workflow. A readback-bound omission-impact check tested 10 previously uncertain cue pairs as 8 consecutive-cue spans, using only retained Japanese and Korean context. It sent up to four retained cues on each side within 60 seconds, without the omitted dialogue, audio/video, or identifying metadata. Five spans lacked retained context on at least one side.
