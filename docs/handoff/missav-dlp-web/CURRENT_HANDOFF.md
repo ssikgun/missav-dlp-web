@@ -1,5 +1,14 @@
 # Teddy Downloader / missav-dlp-web — CURRENT HANDOFF
 
+## 2026-11-29 Second-title cold automatic rehearsal: HOLD, no deployment
+
+One authorized dialogue-heavy local holding, strict Codex-only private generation, no subtitle lookup or publisher. The cold run stopped after 770.02 s without reaching translation, review, strict replay, or producing a Japanese or Korean SRT. No manual intervention or rerun. Original size/mtime, metadata sidecars, Jellyfin stream inventory, and absence of a production rollout row were preserved and checked. No Hermes/SIWC or external audio/video.
+
+- Whisper baseline: 144 candidates; 10-minute bins [70, 57, 0, 1, 1, 0, 0, 14, 1]. pyannote: 23/23 planned speech windows, 356 turn segments. Speech recall and real speaker accuracy are not verified by these counts.
+- Source adjudication: 36 compact receipts and one targeted readjudication receipt. Four initially audio-flagged groups were accepted after one bounded local evidence stage; two other groups returned uncertainty without requesting audio. Pinned strict logic holds on residual source uncertainty before JA master assembly; the queue wrapper exposed only STRICT_FRESH_GENERATION_REQUIRED. The isolated row remained RUNNING after process exit because the rehearsal failure handler omitted the required transition provenance.
+- Automation FAIL; elapsed-to-HOLD measured; full completion time INCOMPLETE. Speaker quality, sentence/line-break quality, translation, and real-audio timing INCOMPLETE. Production readiness HOLD; no changes to production, NAS subtitles, or Jellyfin.
+- Next candidate: preserve successful receipts; report the typed reason and finalize the isolated failure state. Keep strict readiness blocked, but verify the separately approved private omit-and-report behavior for residual uncertainty after bounded evidence handling, without presenting retained-only coverage as full coverage. Inspect sparse intervals independently before recommending deployment.
+
 ## 2026-11-29 KST | S11-MVP001: FNS-258 isolated automatic final rehearsal started
 
 - The owner selected this dialogue-heavy real title for an unattended pre-deployment test and authorized starting it. Exact existing source and Jellyfin item reconciled; no existing subtitles observed and no production rollout row claimed. Preserve the first title's approved private viewing tracks and completed diagnostics.
