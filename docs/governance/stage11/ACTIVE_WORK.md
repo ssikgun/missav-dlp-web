@@ -1,5 +1,12 @@
 # Stage11 subtitle workstream — active work
 
+## 2026-11-29 KST | S11-MVP001 bounded late-audio checkpoint verification
+
+- Actual FNS checkpoint replay selected exactly the two persisted post-translation flags. Proof, JA master, baseline SHA, uncertainty ledger and prior SRTs were matched before processing; the protected holding, private files, Jellyfin inventory and production rollout state were unchanged afterward.
+- One unattended isolated command successfully handed 5.020 seconds across two windows to existing internal GPU Whisper (two requests, 4096 MiB guard), then used one existing Codex CLI evidence-review call. Both windows returned one time-overlapping hypothesis, but both stayed UNCERTAIN; no dialogue, timing or speaker assignment was adopted. Run exited zero in 46.09 seconds; no full-title ASR, diarization or translation replay.
+- Focused routing from saved checkpoint PASS. Six offline checks covered timestamp mismatch, window overflow, forced uncertainty without evidence, duplicate/unexpected response IDs and the empty path. The attached private candidate patch contains only reusable routing and review logic (no checkpoints, subtitle content, credentials or local media bindings). It is not installed or connected to the ordinary full-title queue.
+- Actual speaker assignment, line-break/segmentation quality, semantic translation/coverage and speech alignment remain INCOMPLETE; timing structure unchanged. Stage12/publishing remains ineligible; deployment HOLD. Do not treat processing success as confirmation of the two lines, or rerun the full title just to repeat this focused check.
+
 ## 2026-11-29 KST | S11-MVP001 post-translation audio route verified
 
 - The fresh private run automatically reached paired JA/KO output, but its two post-translation requests were not acoustically rechecked. Both entered text-only targeted review and ended AMBIGUOUS with effective KEEP in the private pair. These are separate from the two omitted source-stage groups.
