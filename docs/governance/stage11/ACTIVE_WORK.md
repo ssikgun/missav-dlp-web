@@ -1,5 +1,11 @@
 # Stage11 subtitle workstream — active work
 
+## 2026-11-29 KST | S11-MVP001: final semantic gate held; unattended stop verified
+
+- Targeted final review of 55 cues from the 220-pair private input returned 41 KEEP and 14 AMBIGUOUS. All 14 triage receipts and the targeted final receipt passed SHA/readback checks. The 506.44-second isolated final continuation used 15 Codex calls and no new ASR/Hermes; this duration is not a full pipeline benchmark.
+- The automatic watcher correctly stopped on the upstream semantic HOLD. No final SRT, new omission, publication, or rollout. Input-level paired timing and unattended fail-closed behavior are technically verified; successful unattended delivery, actual speech sync, speaker/natural-break quality, complete translation and cross-title operational validation are not established.
+- Preserve every accepted artifact. Do not repeat the full review or simply discard all 14. Next candidate work should distinguish evidence gaps from language-only concerns and evaluate targeted recovery against bounded attempt/time/audio limits, private scope, and scene-understanding impact. The second title stays unstarted until the owner's first-title playback approval.
+
 ## 2026-11-29 KST | S11-MVP001: unattended replay and playback sequencing
 
 - The owner requested one unattended path for the current title before personally checking the private SRT on the actual video. The isolated fallback policy and paired-selection tests passed on two distinct fixture identities. It rejects invalid receipt/scope, caps distinct same-scope attempts, preserves unaffected same-group siblings in paired filtering, and makes private outputs ineligible for publication.
