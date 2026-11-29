@@ -1,5 +1,10 @@
 # Stage11 subtitle workstream — active work
 
+## 2026-11-29 KST | S11-MVP001: bounded text triage does not clear early dialogue coverage
+
+- Owner approved review of exactly four newly transcribed candidate strings. After correcting a local request timeout mismatch that rejected before model invocation, one Codex CLI text-only call finished in 11.47 seconds. Verified receipt: one linguistically plausible, two uncertain, one likely ASR artifact. No audio, video, identifying metadata or existing subtitle context sent; no quoted text, translation, new ASR, or subtitle change.
+- Plausibility does not establish that the words were spoken. Preserve artifacts and keep the early dialogue-coverage and playback gates on HOLD. Recommended next candidate: use existing speech evidence to find uncovered regions automatically, perform bounded local re-recognition, validate corroboration before adding cues, and measure early-span coverage separately from timecode and subtitle geometry. Do not equate a single-title diagnostic with production acceptance. FNS-258 remains unstarted.
+
 ## 2026-11-29 KST | S11-MVP001: bounded recovery probe found new candidates in the early blank
 
 - With owner approval, ran the existing internal GPU-only Whisper targeted path over four evidence-selected windows totaling 43.361 seconds within the first title's largest early blank. All four completed in 90.30 seconds (including setup and cleanup) and independently verified one new time-bounded Japanese-script transcription candidate per window; the preserved baseline has no segment in the blank.
