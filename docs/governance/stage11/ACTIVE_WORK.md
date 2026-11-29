@@ -1,5 +1,11 @@
 # Stage11 subtitle workstream — active work
 
+## 2026-11-29 KST | S11-MVP001: FNS-258 isolated automatic final rehearsal started
+
+- The owner selected this dialogue-heavy real title for an unattended pre-deployment test and authorized starting it. Exact existing source and Jellyfin item reconciled; no existing subtitles observed and no production rollout row claimed. Preserve the first title's approved private viewing tracks and completed diagnostics.
+- Started one cold isolated queue rehearsal, ASR-only input route with no external subtitle search. Uses the existing internal GPU Whisper and anonymous speaker evidence, then existing Codex CLI for text only and deterministic private verification. No publishing path, production state transition, service/timer change, external audio/video transfer or deployment.
+- Launch and input gates verified; all outcome/coverage/readiness judgments remain pending. Record the actual first uninterrupted outcome, including a fail-closed stop rather than relabeling a manual recovery as automatic success.
+
 ## 2026-11-29 KST | S11-MVP001: final local voice comparison; owner ends first-title retests
 
 - Completed one authorized comparison: five short matched windows (37.740 seconds), ten new local GPU requests, five verified original VAD-off receipts reused, 91.74 seconds wall time. Same PCM for the VAD comparison; bounded local voice-band/noise-reduction input in the third arm. No Demucs use or new model.
