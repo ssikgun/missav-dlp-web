@@ -1,5 +1,12 @@
 # Stage11 subtitle workstream — active work
 
+## 2026-11-29 | S11-MVP001 fresh unattended FNS private completion
+
+- Fresh isolated run completed without interventions in 1021.98 seconds. It started from the original media, generated 144 GPU ASR candidates, processed 23/23 speaker windows (356 turn spans), made 53 Codex-only calls including whole-draft coherence, and wrote a nonpublishing pair of JA/KO SRTs. No extra targeted-audio request was actually executed in this run.
+- Independent readback PASS: 142 cues in each SRT, identical JA/KO timecodes, ordered positive durations, no overlap, valid UTF-8 and one line per cue. Compared with the previous receipt-based continuation, 141 of 142 exact intervals matched; the one different interval is a different early cue, not measured sync drift. This confirms file geometry only, not speech alignment or semantic correctness.
+- Two unresolved source groups were omitted within the isolated cap. Separately, the uncertainty ledger retained two post-translation audio-review requests with no new acoustic confirmation. Do not call that stage a verified recovery pass. The sparse 20-30, 50-60 and 60-70 minute bins repeated unchanged, and actual dialogue coverage, speaker correctness, sentence segmentation and translation fidelity remain INCOMPLETE.
+- Private automation PASS, processing time measured. Strict production eligibility was not tested by this private entry; original strict HOLD remains historical. Production readiness HOLD; library, Jellyfin, deployed settings and prior private files unchanged. Do not rerun the whole title solely to establish format again. A useful next check is a bounded test of the two post-translation review requests before any production decision.
+
 ## 2026-11-29 | S11-MVP001 short coverage comparison and fresh private test
 
 - The selected source is the first and only audio stream (48 kHz stereo AAC). Seven matched 10-second windows compared decoded channels against the actual 16 kHz production mono. Both channels correlated 1.0 throughout; no measurable loss from stereo averaging in those samples. Gap samples were 12-18 dB quieter than the early recognized control.
