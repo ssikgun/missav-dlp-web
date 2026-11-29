@@ -1,5 +1,11 @@
 # Stage11 subtitle workstream — active work
 
+## 2026-11-29 KST | S11-MVP001: one-title Jellyfin review is ready; owner playback pending
+
+- With separate owner approval, added two removable, non-default and non-forced review-only tracks to the exact first-title Jellyfin item. The original video and audio remain untouched. The preview file type is outside the automated Stage11/Stage12 SRT/VTT inventory. No service restart, mount change, full-library scan, or production deployment.
+- The read-only mount initially did not expose the new files because of its directory cache. When they became visible, a validation-only refresh of the single item succeeded. Jellyfin returned both Korean and Japanese Review tracks and served all 210 cues on each, with zero text or timestamp differences from the provisional preview.
+- Server subtitle delivery is verified; actual client playback, scene comprehension, final Stage11 acceptance and Stage12 eligibility are not. Owner is invited to watch normally. FNS-258 remains unstarted until explicit first-title playback acceptance.
+
 ## 2026-11-29 KST | S11-MVP001: approved private playback draft, publishing remains on HOLD
 
 - Owner approved a private, provisional viewing draft. Readback-bound verification excluded exactly the 10 unresolved pairs from the 220-pair preserved review input. Both Japanese and Korean previews contain 210 paired cues with byte-identical retained text/line breaks and timecodes, identical paired timecodes, and zero intra-track time overlap. Only numbering changed. The prior omission ledger and source artifacts remain unchanged.
