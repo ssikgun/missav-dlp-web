@@ -1,5 +1,11 @@
 # Stage11 subtitle workstream — active work
 
+## 2026-11-29 KST | S11-MVP001: bounded internal audio follow-up; semantic HOLD remains
+
+- Scoped nine windows / 53.640 seconds: one verified earlier window reused, eight new internal CUDA attempts with no repeat. The first request returned from inference but the external-JA artifact writer rejected a private review ID before recording the response. Corrected the isolated writer to preserve typed results under the private review namespace. All seven unattempted windows (45.180 seconds) then produced source-bound, time-validated records, eight segments in 201.08 seconds. No CPU fallback, model change, raw media export, or operations change.
+- One scoped Codex-only text comparison (15.49 seconds) of the 14 prior ambiguity flags produced a verified receipt: all four text-only cases KEEP; all ten audio-dependent cases remain uncertain, including two without usable overlapping text. Japanese, Korean, and timing were not edited; no additional omission was applied. Never treat exact lexical overlap or a complete GPU response as proof of dialogue quality.
+- Private final SRT and unattended success remain unproven. Stop after the approved audio pass; carry forward verified artifacts only. FNS-258 stays unstarted until first-title private playback is approved by owner. Production stays gated.
+
 ## 2026-11-29 KST | S11-MVP001: final semantic gate held; unattended stop verified
 
 - Targeted final review of 55 cues from the 220-pair private input returned 41 KEEP and 14 AMBIGUOUS. All 14 triage receipts and the targeted final receipt passed SHA/readback checks. The 506.44-second isolated final continuation used 15 Codex calls and no new ASR/Hermes; this duration is not a full pipeline benchmark.
