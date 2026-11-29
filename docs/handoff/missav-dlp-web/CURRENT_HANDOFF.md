@@ -1,5 +1,12 @@
 # Teddy Downloader / missav-dlp-web — CURRENT HANDOFF
 
+## 2026-11-29 | S11-MVP001 isolated FNS follow-up: PRIVATE_READY, production HOLD
+
+- Preserved the original cold-run FAIL (770.02 seconds, stopped before translation). The follow-up reused the original ASR, 36 validated source receipts and one targeted recheck receipt with the reconstructed speaker plan (23 windows). It made 17 downstream Codex calls and automatically generated private JA/KO SRTs in 541.91 seconds. Two unresolved groups were omitted within the isolated cap, not guessed. The originals were unchanged.
+- Independent SRT readback: 142 cues in each file, exactly matching timecodes, no overlap, contiguous cue indexes, valid UTF-8, and at most two lines per cue. Format/timing structure PASS; actual speech alignment, speaker correctness, sentence and speaker-turn segmentation, and semantic translation completeness remain INCOMPLETE.
+- Coverage probe: on 20-30, 50-60 and 60-70 minute bins, production VAD retained zero seconds before Whisper (recognized 0-10 minute control: 195.672 seconds padded). More sensitive unpadded threshold retained only 0.320, 0 and 0.832 seconds respectively. These results reproduce upstream gating but do not show whether real dialogue was absent, masked, or missed.
+- Automatic continuation from validated inputs PASS; fresh unattended production end-to-end FAIL on the original candidate and remains unverified on the follow-up candidate. Processing time measured (follow-up only, not a cold-run SLA). Deployment NOT READY; no Stage12 eligibility, official subtitle, Jellyfin or production change.
+
 ## 2026-11-29 KST | S11-MVP001: precise terminal hold and bounded private omissions
 
 - Candidate `65da799ca71972eb1e0a21f384b36f54886aa95c` is based on isolated code `994f5e8a8ee1fe7a9b6448273f5f644f6f605a92`, not installed. The adjacent handoff patch `stage11-private-hold-omission-candidate.patch` reproduces the exact five-file diff from that isolated baseline. Do not apply it directly to the docs branch or to production.
