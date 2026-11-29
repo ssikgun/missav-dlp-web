@@ -1,5 +1,11 @@
 # Teddy Downloader / missav-dlp-web — CURRENT HANDOFF
 
+## 2026-11-29 KST | S11-MVP001 post-translation audio route verified
+
+- The fresh private run automatically reached paired JA/KO output, but its two post-translation requests were not acoustically rechecked. Both entered text-only targeted review and ended AMBIGUOUS with effective KEEP in the private pair. These are separate from the two omitted source-stage groups.
+- Root cause: private provisional completion diverts the requests before the existing late-ASR branch. The launcher provides the general targeted runner but no separate final-review VAD or Whisper diagnostic runner. The proof links no targeted ASR, VAD or diagnostic artifact. This is a routing gap in the tested candidate, not evidence of an acoustic model failure.
+- Automatic private artifact generation PASS; late audio invocation FAIL for both requests; actual speech alignment, dialogue coverage, speaker-turn and translation quality INCOMPLETE. No model or media rerun, candidate code change or library/publishing action. Production remains HOLD. Next: reuse verified checkpoints and test only these flagged spans with bounded local acoustic follow-up and Codex evidence review; do not auto-promote unresolved or change strict publication gates.
+
 ## 2026-11-29 | S11-MVP001 fresh unattended FNS private completion
 
 - Fresh isolated run completed without interventions in 1021.98 seconds. It started from the original media, generated 144 GPU ASR candidates, processed 23/23 speaker windows (356 turn spans), made 53 Codex-only calls including whole-draft coherence, and wrote a nonpublishing pair of JA/KO SRTs. No extra targeted-audio request was actually executed in this run.
