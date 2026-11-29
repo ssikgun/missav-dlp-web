@@ -1,5 +1,10 @@
 # Teddy Downloader / missav-dlp-web — CURRENT HANDOFF
 
+## 2026-11-30 KST | S11-MVP001 actual integration and representative quality checks started
+
+- Owner explicitly authorized an actual fresh integrated FNS validation and a bounded scene-quality comparison, plus focused reversible fixes and retests. Candidate 43454005e2f3bc196ce36168e622a28d8cd0be32. One isolated unattended run through the private title entry started with existing local GPU and pinned Codex text-only. It has reached GPU speaker extraction after 144 baseline ASR candidates; no result or publication eligibility asserted.
+- A separate bounded diagnostic waits for successful private completion, then compares recent audio-derived evidence against dense, speaker-change and sparse scenes without user listening or exporting raw media. No new model, service/timer, production, NAS subtitle, or Jellyfin change. Keep previous outputs frozen. Inconclusive acoustic evidence is not proof of silence or actual speech fidelity.
+
 ## 2026-11-30 KST | S11-MVP001 integrated private late-audio candidate
 
 - Isolated candidate `43454005e2f3bc196ce36168e622a28d8cd0be32` on `65da799ca71972eb1e0a21f384b36f54886aa95c`. Apply-check (git apply --unidiff-zero --check) passed for the adjacent full five-file integration patch against that baseline. It supersedes the standalone late-audio helper patch for integration; it is not installed. No strict queue, Stage12, operating service, library, or Jellyfin behavior was changed.
