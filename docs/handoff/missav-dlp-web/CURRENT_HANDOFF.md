@@ -1,5 +1,11 @@
 # Teddy Downloader / missav-dlp-web — CURRENT HANDOFF
 
+## 2026-11-29 KST | S11-MVP001: initial 40-minute volume comparison is inconclusive for quiet speech
+
+- Owner's viewing feedback: two initial gap candidates suspected misrecognition and two not useful dialogue for subtitles. All four remain excluded. The follow-up isolated GPU experiment completed 12 representative same-window pairs (8 uncovered, 2 known baseline controls, 2 no-turn controls) from across the first 40 minutes: 102.822 unique source seconds, 22 new reads plus two reused baseline-variant receipts, and 158.39 seconds total elapsed.
+- After punctuation and character normalization, the original and gain-processed recognizer text matched in every window. Eleven of the 12 whole-window RMS values already exceeded the target, so those samples received no gain; the remaining window was multiplied by 1.038617. Two no-turn controls nevertheless produced model text; one known baseline control devolved into single-character repetition. These controls are not acoustic ground truth and repeated results are not proof of speech.
+- This did not meaningfully test boosted whisper intelligibility or the whole 40 minutes. Do not roll out globally or repeat this unchanged. Consider selected speech-dominant windows / voice-vs-background processing with independent corroboration before a broader early-span retry. No subtitle or Jellyfin changes, external raw AV or Codex send, deployment, or FNS-258 run. Coverage gate remains on HOLD.
+
 ## 2026-11-29 KST | S11-MVP001: bounded text triage does not clear early dialogue coverage
 
 - Owner approved review of exactly four newly transcribed candidate strings. After correcting a local request timeout mismatch that rejected before model invocation, one Codex CLI text-only call finished in 11.47 seconds. Verified receipt: one linguistically plausible, two uncertain, one likely ASR artifact. No audio, video, identifying metadata or existing subtitle context sent; no quoted text, translation, new ASR, or subtitle change.
