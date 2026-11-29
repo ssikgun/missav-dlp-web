@@ -1,5 +1,11 @@
 # Teddy Downloader / missav-dlp-web — CURRENT HANDOFF
 
+## 2026-11-29 KST | S11-MVP001: unattended replay and playback sequencing
+
+- The owner requested one unattended path for the current title before personally checking the private SRT on the actual video. The isolated fallback policy and paired-selection tests passed on two distinct fixture identities. It rejects invalid receipt/scope, caps distinct same-scope attempts, preserves unaffected same-group siblings in paired filtering, and makes private outputs ineligible for publication.
+- The same-title offline preflight passed against exact existing source, translation, coherence and backing-evidence records: 220 pairs and all ten edits, stage scopes 20 groups / 3 pairs / 2 pairs. A bounded local watcher will automatically use the final-review receipts when available, then require byte-identical local JA/KO/private proof with zero new model or ASR calls. This proves unattended resume from verified evidence, not a fresh unattended end-to-end run. Missing, invalid or unresolved final review remains a HOLD.
+- Do not start the owner-selected second-title canary until the owner has personally confirmed the first title's playback. The watcher, first-title private playback, and second-title preproduction canary do not authorize any broader deployment.
+
 ## 2026-11-29 KST | S11-MVP001: 220-pair final review and reusable fallback requirement
 
 - Exact offline replay of the 222-pair coherence and retained-evidence receipts verified the new owner-approved private exclusion of only two remaining uncertain pairs. All ten prior Korean corrections were retained; 220 remain. Three ledgers distinguish 20 original source groups, three translation-stage cue pairs, and two coherence-stage cue pairs. Standard isolated Codex final review started. No new ASR, rerun of accepted translation or coherence, publication, or operational change.
