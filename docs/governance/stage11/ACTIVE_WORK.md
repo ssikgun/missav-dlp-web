@@ -1,5 +1,11 @@
 # Stage11 subtitle workstream — active work
 
+## 2026-11-29 KST | S11-MVP001: final local voice comparison; owner ends first-title retests
+
+- Completed one authorized comparison: five short matched windows (37.740 seconds), ten new local GPU requests, five verified original VAD-off receipts reused, 91.74 seconds wall time. Same PCM for the VAD comparison; bounded local voice-band/noise-reduction input in the third arm. No Demucs use or new model.
+- One known baseline control matched all conditions. In the second, preprocessing reduced single-character repetition and increased similarity to the baseline transcript (0.848 versus 0.008 with VAD off and 0.071 with VAD on); baseline text is not independent acoustic ground truth. The no-turn control generated text across all conditions. The two uncovered test windows produced different hypotheses but no corroborated new dialogue suitable for subtitles. No global setting change or further loop.
+- Owner said omissions do not materially prevent understanding this title and asked to stop repeating tests. Leave the existing private Jellyfin review tracks intact. Personal viewing usability with limitations is distinct from verified full-title speech coverage or production acceptance. No publication change or deployment; no second-title run was started.
+
 ## 2026-11-29 KST | S11-MVP001: initial 40-minute volume comparison is inconclusive for quiet speech
 
 - Owner's viewing feedback: two initial gap candidates suspected misrecognition and two not useful dialogue for subtitles. All four remain excluded. The follow-up isolated GPU experiment completed 12 representative same-window pairs (8 uncovered, 2 known baseline controls, 2 no-turn controls) from across the first 40 minutes: 102.822 unique source seconds, 22 new reads plus two reused baseline-variant receipts, and 158.39 seconds total elapsed.
