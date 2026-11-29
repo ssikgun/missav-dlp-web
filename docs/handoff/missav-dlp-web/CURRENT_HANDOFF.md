@@ -1,5 +1,10 @@
 # Teddy Downloader / missav-dlp-web — CURRENT HANDOFF
 
+## 2026-11-29 KST | S11-MVP001: whole-draft continuity evidence readback
+
+- All 222 intermediate JA/KO cue pairs round-tripped with matching evidence-bound start/end times and no adjacent overlaps. Stock full-title coherence in one window identified 14 meaning issues and made 10 Korean edits; three different cues still required evidence. Exact offline replay verified all three model receipts and both intermediate subtitle files. The coherent Korean candidate had one line per cue; technical shape is not a natural-break or actual speaker-quality PASS.
+- Stock continuity repair did not receive existing supporting Japanese ASR text. A single isolated follow-up is confined to the three new flagged cues and those same previously approved Japanese evidence strings with surrounding text. No repeated translation, new ASR, new data category, extra exclusion, final SRT, or operational change. Unresolved flags remain a strict hold.
+
 ## 2026-11-29 KST | S11-MVP001: private paired projection verified
 
 - The owner approved omitting exactly the three Korean audio-flagged cues from both languages in this private trial only. The original 20 source-stage group omissions remain distinct. The original source decisions and all four change-translation rows remain intact. Offline replay verified the frozen receipt, exact removal of the three paired cues, and 222 remaining pairs with evidence-bound times: 221 existing Korean rows and one retained changed row. No ASR, Hermes, or translation rerun.
