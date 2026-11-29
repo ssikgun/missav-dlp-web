@@ -1,5 +1,10 @@
 # Teddy Downloader / missav-dlp-web — CURRENT HANDOFF
 
+## 2026-11-29 KST | S11-MVP001: supported-dialogue translation completed; late audio gate held
+
+- The private trial finished all four bound primary-translation parts (eight Codex calls), reading the 229 supported Japanese cues and omitting the 16 previously unresolved groups. Exact no-network replay verified all four translation receipts and 229 first-pass Korean results. Eight cues requested audio evidence after translation. None of their full intervals was contained in a previously approved targeted-audio window; one overlapped partly. No new ASR was run.
+- Strict downstream validation held with STRICT_CODEX_POST_TRANSLATION_AUDIO_REQUIRED after 134.38 s; no coherence or final review, no final JA/KO subtitle, no publication or production change. Preserve existing source, targeted audio and translation receipts. Do not force uncertainty flags off or rerun accepted translation. Any new audio scope requires separate approval. Final translation quality, speaker rendering, linebreaks, timing, full processing time and deployment readiness are still INCOMPLETE.
+
 ## 2026-11-29 KST | S11-MVP001: isolated supported-dialogue verification
 
 - Owner approved a one-title private verification draft, not a change to production or publication criteria. Exact offline replay reused 50 Japanese decisions, the single targeted readjudication receipt, and the linked acoustic evidence. Normal strict path reproduced HOLD. The explicit private candidate preserved the omission ledger for 16 unresolved groups with no supported output and built a 229-cue supported JA master. Speaker hints were present for 179 candidate cues (11 with multiple hints); those anonymous overlaps are not final speaker attributions.
