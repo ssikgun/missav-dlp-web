@@ -1,5 +1,10 @@
 # Stage11 subtitle workstream — active work
 
+## 2026-11-29 KST | S11-MVP001: private draft held at Korean evidence gate
+
+- Owner-approved private-only scope: 20 unresolved Japanese source groups omitted (original 16 plus four); no supported outputs from these groups were discarded. The isolated Japanese candidate contained 225 supported cues. Of those, 221 Korean rows were reused unchanged and four revised rows were translated in one Codex CLI call. Offline readback verified that call's request binding and result digest. The translation input carried the linked GPU ASR text and context; the call started no new ASR and made no Hermes call.
+- Three of those four revised Korean rows still explicitly require audio evidence. The retained evidence is not proof that their Korean meaning is resolved. The run held after 32.44 seconds, before coherence, final review, or JA/KO SRT output. Preserve the valid results and flags; no new exclusion or audio scope was taken. Final speaker attribution, natural line breaks, Korean meaning, actual sync, full automation, and end-to-end timing are INCOMPLETE. Production remains unchanged and deployment is not ready.
+
 ## 2026-11-29 KST | S11-MVP001: late semantic readjudication recorded
 
 - The six approved GPU evidence windows had already passed artifact and linkage validation. Four bounded Codex batches revisited exactly eight affected Japanese groups, accepted supported output for four, and retained uncertainty for four. All 238 unaffected adjudications, including the 16 earlier omissions, remained exact. The 229 original first-pass translations are retained and not overwritten. The 86-second readjudication made zero new ASR requests.
