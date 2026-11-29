@@ -1,5 +1,11 @@
 # Teddy Downloader / missav-dlp-web — CURRENT HANDOFF
 
+## 2026-11-29 KST | S11-MVP001: owner playback surfaced an early dialogue-coverage failure
+
+- Owner reported audible dialogue with very sparse subtitles in the first 40 minutes. Read-only source-bound audit: 18 baseline Whisper groups, 16 Japanese pre-preview cues, and 14 cues in each review track (20.56 seconds of display time) in that span. The two review tracks share a 595.772-second blank from 00:20:16.044 to 00:30:11.816. The blank was already present in the pre-preview SRT; Jellyfin packaging and the 10-pair preview omission did not create it.
+- Existing diarization shows 184 candidate turns in the first 40 minutes and 22 overlapping the long blank (20.87 seconds of union time there); these are not independently confirmed dialogue. No validated independent Japanese original for the exact cut was found in the checked inputs or public search. Do not infer absence of dialogue, invent text, or substitute an unaligned translation.
+- Owner playback acceptance not met; first-title dialogue coverage and deployment readiness are blocked. Preserve review tracks and all receipts; FNS-258 stays unstarted. Proposed next diagnostic: limited internal audio recheck of evidence-backed windows in the largest blank, only within owner-approved scope. No new inference, media transfer, or production change in this audit.
+
 ## 2026-11-29 KST | S11-MVP001: one-title Jellyfin review is ready; owner playback pending
 
 - With separate owner approval, added two removable, non-default and non-forced review-only tracks to the exact first-title Jellyfin item. The original video and audio remain untouched. The preview file type is outside the automated Stage11/Stage12 SRT/VTT inventory. No service restart, mount change, full-library scan, or production deployment.
