@@ -1,5 +1,11 @@
 # Teddy Downloader / missav-dlp-web — CURRENT HANDOFF
 
+## 2026-11-29 | S11-MVP001 short coverage comparison and fresh private test
+
+- The selected source is the first and only audio stream (48 kHz stereo AAC). Seven matched 10-second windows compared decoded channels against the actual 16 kHz production mono. Both channels correlated 1.0 throughout; no measurable loss from stereo averaging in those samples. Gap samples were 12-18 dB quieter than the early recognized control.
+- The 50:20-50:30 sample yielded 5.064 seconds in an isolated VAD call but its original full chunk kept zero. Local GPU verification with the unchanged model produced a candidate around 50:23-50:28 both as-is and at +12 dB, but normalized outputs differed. Temporal recurrence is not validation of the spoken words. No cue was inserted, no gain or VAD setting was changed, and no global audio fallback was promoted.
+- Launch authorized: one new private unattended pipeline from original media through local GPU ASR/diarization, existing bounded recheck, Codex-only translation/review and isolated paired SRT. No prior artifacts are used as processing input. Prior candidate SRTs are frozen. The run cannot publish; it preserves the tested private omission cap and leaves the strict production route unchanged. A fresh private result is not production readiness.
+
 ## 2026-11-29 | S11-MVP001 isolated FNS follow-up: PRIVATE_READY, production HOLD
 
 - Preserved the original cold-run FAIL (770.02 seconds, stopped before translation). The follow-up reused the original ASR, 36 validated source receipts and one targeted recheck receipt with the reconstructed speaker plan (23 windows). It made 17 downstream Codex calls and automatically generated private JA/KO SRTs in 541.91 seconds. Two unresolved groups were omitted within the isolated cap, not guessed. The originals were unchanged.
