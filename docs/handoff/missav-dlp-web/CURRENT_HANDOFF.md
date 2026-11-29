@@ -1,5 +1,10 @@
 # Teddy Downloader / missav-dlp-web — CURRENT HANDOFF
 
+## 2026-11-29 KST | S11-MVP001: private paired projection verified
+
+- The owner approved omitting exactly the three Korean audio-flagged cues from both languages in this private trial only. The original 20 source-stage group omissions remain distinct. The original source decisions and all four change-translation rows remain intact. Offline replay verified the frozen receipt, exact removal of the three paired cues, and 222 remaining pairs with evidence-bound times: 221 existing Korean rows and one retained changed row. No ASR, Hermes, or translation rerun.
+- Isolated Codex-only coherence/final review has been launched, with no further exclusions authorized. Final subtitle quality, true audiovisual alignment and actual speaker attribution remain under verification. Private draft only; no production policy or deployment change.
+
 ## 2026-11-29 KST | S11-MVP001: private draft held at Korean evidence gate
 
 - Owner-approved private-only scope: 20 unresolved Japanese source groups omitted (original 16 plus four); no supported outputs from these groups were discarded. The isolated Japanese candidate contained 225 supported cues. Of those, 221 Korean rows were reused unchanged and four revised rows were translated in one Codex CLI call. Offline readback verified that call's request binding and result digest. The translation input carried the linked GPU ASR text and context; the call started no new ASR and made no Hermes call.
