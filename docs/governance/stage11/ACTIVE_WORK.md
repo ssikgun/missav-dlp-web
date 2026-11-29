@@ -1,5 +1,10 @@
 # Stage11 subtitle workstream — active work
 
+## 2026-11-29 KST | S11-MVP001: retained evidence follow-up held
+
+- The bounded Codex follow-up received only the three newly flagged retained cues and previously approved supporting Japanese context. One Korean line was supported as written; two still lack enough evidence. Receipt binding and result digest verified; no new audio/ASR, Hermes, translation rerun, extra exclusions, or operational modifications. The isolated continuation took 42.60 seconds including replay, not total pipeline time.
+- HOLD before final review and final SRT generation. The 222-pair intermediate and 10 coherence corrections are preserved. Intermediate format and paired timing PASS; real speech sync, natural breaks and speaker-turn accuracy, final translation quality, full automation/time, and deployment readiness are INCOMPLETE. Do not pass the current candidate as a production release or discard additional cues without scope approval.
+
 ## 2026-11-29 KST | S11-MVP001: whole-draft continuity evidence readback
 
 - All 222 intermediate JA/KO cue pairs round-tripped with matching evidence-bound start/end times and no adjacent overlaps. Stock full-title coherence in one window identified 14 meaning issues and made 10 Korean edits; three different cues still required evidence. Exact offline replay verified all three model receipts and both intermediate subtitle files. The coherent Korean candidate had one line per cue; technical shape is not a natural-break or actual speaker-quality PASS.
