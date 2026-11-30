@@ -1,5 +1,9 @@
 # Teddy Downloader / missav-dlp-web — CURRENT HANDOFF
 
+### 2026-11-30 14:31 KST — bounded bilingual text quality sample
+
+A separate single-call Codex-only review of three chronological windows (8 aligned subtitle cues each; 24 total) returned 1 adequate and 2 borderline for private-viewing comprehension, with meaning concerns in the borderline windows. No rewrite was made. Only hash-verified paired Japanese/Korean subtitle text was used, without original audio, new ASR or legacy track transmission. The model evidence is a sample, not a whole-work meaning, speaker, or release pass. The remaining 18 targeted local audio windows need owner approval; no production update or publication.
+
 ### 2026-11-30 14:11 KST — bounded five-work checkpoint closeout
 
 The exact-response recovery isolated work-local stops and reused all verified receipts. The first cycle finished with all five visited; the second and final narrowly scoped continuation brought three of four transport holds to the mandatory targeted audio-evidence gate. Read-only replay with verified receipt hashes proved these are 3, 13 and 2 local windows (18 total); no source audio/video was opened, replayed or transmitted. One title has a durable ambiguous singleton compact-source attempt; retain receipts and do not resubmit the same request. One earlier provisional paired output remains independently verified: 256 equal JA/KO timing intervals, 256 exact prior timing matches, 9 missing legacy ranges, no overlap, longest gap 2.9 s. Integrity/timing pass is not a semantic, speaker, audio, or release pass. No production writes, publishing, software release, or new scope. Continue only within approved read-only comparison; targeted local audio needs separate approval.
