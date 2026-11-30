@@ -1,5 +1,10 @@
 # Teddy Downloader / missav-dlp-web — CURRENT HANDOFF
 
+### 2026-11-30 KST — finite recheck boundary and BLOR legacy coverage
+
+- Teddy confirmed: omit unsupported lines after bounded verification rather than repeatedly running the same evidence. Isolated minor omissions must not block completion; for concentrated uncertainty hold only the affected title, preserve existing subtitles and continue the queue. Revisit only when materially different evidence is available and likely to change scene comprehension, never because a run remains uncertain.
+- Offline receipt-only audit reused all 140 verified receipts with new call budget zero. Existing KO provides no timing coverage over the two longest uncertain intervals (26.000 s at 00:15:12.688 and 11.840 s at 01:30:00.840). Two of the six longest intervals were fully covered by existing KO. Timing differences do not prove speech presence or content. No new evidence was introduced, no ASR or Codex ran, and existing SRT, publication and production remain unchanged. Prioritize at most the first two windows if independently justified new evidence becomes available; otherwise leave this title closed on existing subtitles.
+
 ### 2026-11-30 KST — BLOR targeted readjudication and queue isolation
 
 - Under the approved Japanese-text-only boundary, a private replay reused 133 verified receipts and the 13 retained local audio-evidence windows. Native targeted readjudication used seven verified Codex requests of at most two groups each; first envelope 9,007 bytes, total run 141.88 s. No audio, media or existing Korean subtitle sent. Local preflight initially refused an unresolved runner path before any call; pinned runner resolution preserved the request identity. Three historical ambiguous transport entries were untouched.
