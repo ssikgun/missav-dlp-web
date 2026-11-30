@@ -1,5 +1,10 @@
 # Teddy Downloader / missav-dlp-web — CURRENT HANDOFF
 
+### 2026-11-30 17:25 KST | DROP exact-window speaker hints at translation input
+
+- Starting from the previously approved 60 s internal speaker receipt, validated the existing JA master unchanged and exercised the real candidate primary request builder locally with a zero-call budget and transport hard-stop. Prior private run replayed 53 verified receipts only. No new ASR, media decode, or external/model transmission.
+- All 169 primary cue rows assembled. 17 had admitted anonymous current-speaker hints and 27 had one or more neighboring speaker hints; compared exact before/after alignment and never invented an individual label. One of 18 JA timing-linked cues did not pass normal transport admission. The staged input is not a translated result. Actual output line breaks, speaker accuracy, and deploy readiness remain unverified.
+
 ### 2026-11-30 17:21 KST | DROP-141 exact 60 s speaker-link diagnostic
 
 - Operator approved only 00:45–01:45. One existing internal VM122 GPU pyannote request completed in 63.03 s including source preparation; decoded interval and PCM receipt digest/source binding matched, temp media was cleaned, original source/KO hashes and Stage12 state unchanged. The model returned 16 standard turns and two anonymous clusters, not verified speaker identities or accuracy.
