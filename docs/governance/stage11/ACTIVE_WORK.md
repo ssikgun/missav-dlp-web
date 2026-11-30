@@ -1,5 +1,11 @@
 # Stage11 subtitle workstream — active work
 
+### 2026-11-30 16:42 KST | Common bounded-uncertainty candidate, private trials only
+
+- Operator approved moving on after bounded uncertainty checks by omitting unsupported dialogue, not promoting it. An isolated long span and global ratio are warnings; multiple source groups concentrated within the existing joined-span limit, missing required evidence, or detached timing/coverage still stop private output. This does not prove scene comprehension or authorize Stage12. No title exception, new ASR, or operating change.
+- Candidate dry replay reused 48 BAGR-093 receipts, passed the source gate and generated a bound, 7,154-byte translation request from the prior approved source scope only. The extra diagnostic transcript was not loaded or sent. A separate 8,473-character malformed generated JA output hit the existing field limit; isolate it and its connected source ownership from the private candidate without truncating or rewriting dialogue. Audit retained; 26/308 unresolved groups after isolation, largest multi-group span 5.96 s, no unmapped or missing required recheck. Ten policy cases, including concentration and isolation, plus connected ownership checks passed.
+- DROP-141 replay reused 53 verified receipts without model/media calls: both private SRT files byte-identical to its prior candidate. Other titles not re-run in this checkpoint. BAGR live candidate verification is in progress. Existing subtitles, production, and publication remain untouched.
+
 ### 2026-11-30 16:34 KST | BAGR-093 single-window local verification
 
 - Exact operator-approved diagnostic: one 7.180-second window outside the prior three approved windows. The native offline replay re-used 48 receipts and reproduced the common long-span hold before translation. One bounded request to the existing internal GPU Whisper worker completed, 4096 MiB floor preserved, worker/tunnel and temporary media cleanup verified. No external text/audio call.
