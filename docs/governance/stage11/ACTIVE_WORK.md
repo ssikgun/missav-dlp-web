@@ -1,5 +1,11 @@
 # Stage11 subtitle workstream — active work
 
+## 2026-11-30 KST — fail-closed isolated V2 scheduler fixture
+
+- **S11_V2_ISOLATED_SCHEDULING=PASS (synthetic fixture only).** A scratch-only scheduling entry is disabled unless explicitly selected, rejects missing opt-in and non-scratch `/opt` output before opening the database, enforces fixture-only inputs and queue membership, and rejects same-run replay. No publisher or legacy fallback dependency is wired.
+- The fixture exercised the real private V2 generation entry and durable queue with synthetic inputs, with network/subprocess and out-of-scratch mutation denied. The first HOLD persisted as `UNRESOLVED` without artifacts; the next title was automatically selected and reached `GENERATED` without publishing.
+- **Operating V2 binding remains INCOMPLETE.** No application code, service, timer, subtitle, production queue or NAS/Jellyfin state was changed. Keep the existing queue intact. The next decision is whether to add a separate, nonpublishing shadow run on its own queue before any production switch. Do not rerun the closed BLOR item or enable legacy fallback.
+
 ## 2026-11-30 KST — isolated durable queue HOLD-to-next verification
 
 - **CANDIDATE_HOLD_TO_NEXT=PASS (isolated integration only).** On CT108, an isolated two-title harness used the private Codex-only V2 `generate_queued_title` entry, real pending selection, title locks, durable SQLite state store and real generation orchestration. All model and ASR inputs were synthetic; no network, subprocess, publication or out-of-scratch writes were allowed.
