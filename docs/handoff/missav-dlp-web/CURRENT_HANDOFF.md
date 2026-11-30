@@ -1,5 +1,13 @@
 # Teddy Downloader / missav-dlp-web — CURRENT HANDOFF
 
+## 2026-11-30 KST — isolated durable queue HOLD-to-next verification
+
+- **CANDIDATE_HOLD_TO_NEXT=PASS (isolated integration only).** On CT108, an isolated two-title harness used the private Codex-only V2 `generate_queued_title` entry, real pending selection, title locks, durable SQLite state store and real generation orchestration. All model and ASR inputs were synthetic; no network, subprocess, publication or out-of-scratch writes were allowed.
+- The first synthetic title returned a strict source HOLD, persisted as terminal `UNRESOLVED`, with no subtitle bundle. Without any override or operator action between titles, the same harness selected the next eligible item and completed the five fixture phases to durable `GENERATED`. No pending items or publication attempts remained.
+- **STAGE12_BATCH_SMOKE=PASS (separate canonical path).** The canonical Stage12BatchRunner continued after terminal non-MP4 and unresolved-no-speech results, completed the following item, and did not publish failures in scratch.
+- **PRODUCTION V2 BINDING=INCOMPLETE.** The isolated harness supplied the multi-title loop. The installed normal scheduled runner is still the legacy `NativeNormalFirstPass` path, and the Stage11 normal timer/service are inactive (timer disabled). These are not a full production queue or real-media V2 pass. Before requesting deployment approval, validate the candidate through an isolated fail-closed V2 entry/scheduling integration, with no publication route and no legacy fallback.
+- No real title was rerun, no external model/audio calls were made, and no existing subtitle, NAS/Jellyfin state, production queue or service was changed. BLOR bounded HOLD is preserved.
+
 ### 2026-11-30 KST — finite recheck boundary and BLOR legacy coverage
 
 - Teddy confirmed: omit unsupported lines after bounded verification rather than repeatedly running the same evidence. Isolated minor omissions must not block completion; for concentrated uncertainty hold only the affected title, preserve existing subtitles and continue the queue. Revisit only when materially different evidence is available and likely to change scene comprehension, never because a run remains uncertain.
