@@ -1,5 +1,10 @@
 # Stage11 subtitle workstream — active work
 
+### 2026-11-30 17:34 KST | Offline Korean subtitle line-break regression
+
+- Four focused offline tests passed in the isolated candidate (anonymous contextual labels, weak overlap as UNKNOWN, newline grammar, paired SRT rendering). A model stub's valid internal Korean line break survived primary translation parsing, coherence and final SRT serialization; malformed empty/extra lines were rejected. No fresh model, media, transmission or SRT replacement.
+- This proves the software can preserve a supported newline, not that a real speaker-aware model will insert the correct line break. Actual Korean rendering quality and operational release remain unverified.
+
 ### 2026-11-30 17:25 KST | DROP exact-window speaker hints at translation input
 
 - Starting from the previously approved 60 s internal speaker receipt, validated the existing JA master unchanged and exercised the real candidate primary request builder locally with a zero-call budget and transport hard-stop. Prior private run replayed 53 verified receipts only. No new ASR, media decode, or external/model transmission.
