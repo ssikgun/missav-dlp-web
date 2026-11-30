@@ -1,5 +1,11 @@
 # Teddy Downloader / missav-dlp-web — CURRENT HANDOFF
 
+### 2026-11-30 KST — three-window scoped text cross-check complete
+
+- Approved pinned Codex text-only request exited 0 at 15:16:16 KST. Three anonymous windows, one each from BAGR-093, BLOR-289 and DROP-141; only contained existing Japanese ASR, contained legacy Korean cues, and corresponding local recheck text. No audio, media, timing, paths, identity, or adjacent context were sent. Input hashes unchanged.
+- BAGR-093: POSSIBLE_MEANING_GAP. BLOR-289: UNCERTAIN. DROP-141: ALREADY_CONVEYED in supplied text despite timing gap. These are limited comparisons of competing ASR and existing subtitle text, not audio truth or full scene quality.
+- Do not fill DROP from timing alone or invent content for BLOR. BAGR is the strongest remaining meaning candidate, but no approved correction or replacement. No new SRT, production changes, publication, or Stage12 eligibility. HSODA remains provisional, DOKI remains held.
+
 ### 2026-11-30 KST — BAGR-093 legacy gap trace
 
 - The preserved, hash-matched legacy Korean SRT came from ASR_ONLY. The controller reports 294 KEEP, 10 OMIT and 4 REQUIRE_SECOND_EVIDENCE baseline decisions only as title-level counts. External Japanese validation failed and alignment was not attempted.
