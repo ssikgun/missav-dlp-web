@@ -1,5 +1,11 @@
 # Teddy Downloader / missav-dlp-web — CURRENT HANDOFF
 
+### 2026-11-30 KST — five-title pilot: approved local audio phase complete; translation still on hold
+
+- Bounded local Whisper recheck completed from 14:34:20 to 14:38:58 KST, BAGR-093 3/3, BLOR-289 13/13, DROP-141 2/2. All 18 result IDs and bindings match their saved plans and V2D linkages, and no staged media files remain. Each result is PRESENT_UNRESOLVED: second evidence exists, not a language decision or transcript quality pass.
+- Reused 206 existing Codex receipts; fresh Codex calls 0. SHARED_CODEX_PREFLIGHT_UNAVAILABLE at the next checkpoint reflects the intentional local-only guard, not a proven provider failure. No new media or derived text left the locally approved audio path; no fresh SRT, production change, or Stage12 eligibility.
+- HSODA-104 remains provisional (meaning sample: 1 adequate, 2 borderline); DOKI-037 remains held at a timed-out singleton. Do not retry the 18 audio windows or that singleton blindly. Retain original inputs and old subtitles. Next candidate step is a strictly bounded continuation from saved evidence, with separate approval before transmitting newly derived text. Full cold-run and subtitle/speaker quality remain unverified.
+
 ### 2026-11-30 14:31 KST — bounded bilingual text quality sample
 
 A separate single-call Codex-only review of three chronological windows (8 aligned subtitle cues each; 24 total) returned 1 adequate and 2 borderline for private-viewing comprehension, with meaning concerns in the borderline windows. No rewrite was made. Only hash-verified paired Japanese/Korean subtitle text was used, without original audio, new ASR or legacy track transmission. The model evidence is a sample, not a whole-work meaning, speaker, or release pass. The remaining 18 targeted local audio windows need owner approval; no production update or publication.
