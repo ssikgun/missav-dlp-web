@@ -1,5 +1,11 @@
 # Stage11 subtitle workstream — active work
 
+### 2026-11-30 KST — common rule in five-title dispatch replay
+
+- Reused the isolated five-title dispatch loop with a saved-receipt job callback and common meaning disposition. Visited 5/5, including all four following BAGR-093's review marker. BAGR queued for review in the replay result only; BLOR preserved as unverified; DROP kept; HSODA and DOKI not compared in this phase. Existing title states and hold reasons unchanged. Missing comparison is not a PASS.
+- Replay only: reused terminal snapshots and validated comparison result, sent zero requests, did not rerun titles, and did not change the live queue, services, subtitle files, publish eligibility, or deployment. This proves dispatcher behavior with the saved callback, not live queue integration or five complete SRTs.
+- Before production consideration, validate a real isolated continuation with approved scope and usable outputs; no live publish or production move until separately approved.
+
 ### 2026-11-30 KST — common conservative subtitle follow-up rule validated offline
 
 - Teddy approved the same rule for every title. For a validated meaning comparison, ALREADY_CONVEYED keeps the subtitle even if a timing gap exists; UNCERTAIN, unknown or missing evidence preserves the existing subtitle and never invents dialogue; POSSIBLE_MEANING_GAP creates a review candidate, not an automatic insertion or a confirmed omission. No disposition from this shadow rule blocks an unrelated work or authorizes publication.
