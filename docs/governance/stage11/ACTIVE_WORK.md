@@ -1,5 +1,11 @@
 # Stage11 subtitle workstream — active work
 
+## 2026-11-30 KST | S11-MVP001 completion reporter regression passed
+
+- Replayed only the original and corrected final status/readback blocks against the exact preserved real FNS-258 artifacts and a typed result reconstructed from the hash-verified proof counter. The original block reproduced the field AttributeError before recording success. The corrected block returned PRIVATE_READY, 141 matched cues per track, zero overlaps, one actual targeted request and one omitted late uncertainty.
+- Model calls zero; the historical exit 3, original status and all output digests remained unchanged. Rechecked the same read-only NAS/Jellyfin/rollout and fallback boundaries. This proves the repaired completion block in a replay, not a new full-title run or a clean exit for the original launcher.
+- Private technical completion now has a focused regression proof. Release readiness remains HOLD; scene-level recall, exact speech alignment and production admission are not inferred from paired timestamps or replay exit. No settings, publication or subtitle changes.
+
 ## 2026-11-30 KST | S11-MVP001 instrumented FNS-258 cold result and readback
 
 - The private candidate generated a paired result in a single fresh run without checkpoints or human intervention. 1119.22 s to terminal reporting, 144 Whisper baseline cues, 23/23 GPU speaker windows (356 anonymous turn spans), three source-gap audit nominees, zero extra candidate-stage Whisper calls, 54 observed CT108 Codex CLI dispatches. No Hermes execution.
