@@ -1,5 +1,10 @@
 # Teddy Downloader / missav-dlp-web — CURRENT HANDOFF
 
+### 2026-11-30 17:39 KST | DROP exact-window speaker-aware Korean smoke
+
+- One operator-approved pinned CT108 Codex request completed (19 fully contained JA cues, anonymous speaker hints and same-window JA context only, 7,402-byte fixed prompt). The initial local envelope was refused before runner invocation because its timeout was not the pinned 180 s; repaired that client-only field without changing prompt/schema digest. Only the corrected run reached the model; no retry or additional evidence transfer.
+- Private Korean SRT validated exact row coverage, order, existing cue times and round trip, no imposed labels. Four adjacent evidence changes remained separate cues. Zero internal Korean newlines and zero source cues with multiple admitted same-cue labels; this run does not show same-cue break placement quality. One unresolved audio flag remains a hypothesis; no further audio processing. No existing subtitle change or publication.
+
 ### 2026-11-30 17:34 KST | Offline Korean subtitle line-break regression
 
 - Four focused offline tests passed in the isolated candidate (anonymous contextual labels, weak overlap as UNKNOWN, newline grammar, paired SRT rendering). A model stub's valid internal Korean line break survived primary translation parsing, coherence and final SRT serialization; malformed empty/extra lines were rejected. No fresh model, media, transmission or SRT replacement.
