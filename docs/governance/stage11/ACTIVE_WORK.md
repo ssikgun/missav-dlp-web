@@ -1,5 +1,10 @@
 # Stage11 subtitle workstream — active work
 
+### 2026-11-30 16:34 KST | BAGR-093 single-window local verification
+
+- Exact operator-approved diagnostic: one 7.180-second window outside the prior three approved windows. The native offline replay re-used 48 receipts and reproduced the common long-span hold before translation. One bounded request to the existing internal GPU Whisper worker completed, 4096 MiB floor preserved, worker/tunnel and temporary media cleanup verified. No external text/audio call.
+- The model returned two nonempty Japanese-script hypotheses, both inside the exact approved interval. Neither matched the one bound prior ASR segment; they did not match after concatenation and normalization either. These are unverified, conflicting hypotheses, not proof of spoken dialogue or a recovered omission. No insertion, policy exception, or repeat request. BAGR remains held before translation; existing subtitle/source unchanged. No production, NAS, or Jellyfin changes or publication.
+
 ### 2026-11-30 KST — BAGR-093 native source gate hold, narrowed to one unverified gap
 
 - Approved BAGR-only native run reused 47 receipts, completed one new transport-verified targeted readjudication from the three saved local evidence windows, and ended 16:20:01 KST. No translation or SRT output, no new audio, production or publication. Original hashes guarded.
