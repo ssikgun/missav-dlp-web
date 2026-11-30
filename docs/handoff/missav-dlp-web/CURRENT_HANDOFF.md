@@ -1,5 +1,12 @@
 # Teddy Downloader / missav-dlp-web — CURRENT HANDOFF
 
+## 2026-11-30 Stage11 common recovery + five-title continuation in progress
+
+- Personal viewing acceptance: preserve the material dialogue and scene meaning. Commercial translation polish is not a release gate; demonstrably unsupported speech or speaker assignments must not be invented. Keep deterministic timing, identity and private-output safety checks.
+- Apply common rules to all five works. Exact-match old receipts remain reusable; an unconfirmed original compact-source request is quarantined and may be replaced by bounded, strictly smaller, separately bound batches, not blindly reissued. A verified completed response rejected by an allowlisted compact-source validator may get one separately bound retry with an exact token in its schema. Never weaken the local validator or treat an unconfirmed request as a received-invalid response.
+- 21 relevant unit tests and an offline entry-point run passed. The integration run replayed prior responses and demonstrated separate child requests for both ambiguous cases, an exact-token retry for the received-invalid case, and continuation to the next fresh request for the other two. No new inference during that test.
+- Actual isolated continuation started at 12:44:04 KST on prior ASR/checkpoints through existing text-only Codex route; full completion and quality are pending. The earlier two newly validated responses were carried forward. No audio ingest, legacy SRT rewrite, operation change, or publication. Deployment remains HOLD.
+
 ## 2026-11-30 Stage11 V2 shared-stop isolation, bounded live candidate
 
 - The private pilot no longer infers shared failure by counting unverified title-local requests. A no-inference runtime preflight guards only the first fresh reservation per slice; if it fails, block new requests without disabling exact saved-response reuse. Existing ambiguous attempts remain quarantined. Two entry-point integration scenarios verified 176 replays each; 17 checkpoint/comparator/compact source unit tests passed.
