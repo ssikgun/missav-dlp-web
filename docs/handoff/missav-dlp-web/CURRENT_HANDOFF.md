@@ -1,5 +1,11 @@
 # Teddy Downloader / missav-dlp-web — CURRENT HANDOFF
 
+### 2026-11-30 KST — Stage11: bounded second-evidence text triage completed
+
+- One approved pinned CT108 Codex request completed 15:02:13 KST (exit 0); exact 18 anonymous window results and six evidence file hashes validated. Only new transcript strings were sent, no raw audio, video, title IDs, source paths, timings or legacy subtitles.
+- BAGR-093: 2 scene-relevant, 1 low-value; BLOR-289: 9 scene-relevant, 3 low-value, 1 uncertain; DROP-141: 1 scene-relevant, 1 low-value. Overall 12 candidates, 5 low-value, 1 uncertain. Text-only relevance is not proof of accurate speech or source correction; never derive an approved correction solely from these labels.
+- Retain the five baseline results unchanged. HSODA-104 still provisional; DOKI-037 still held. No fresh SRT or publication, no production changes. Recommended review next: local evidence comparison for the 12 scene-relevant windows, then a common rule for conservative candidate treatment, with actual quality and deployment separate.
+
 ### 2026-11-30 KST — five-title pilot: approved local audio phase complete; translation still on hold
 
 - Bounded local Whisper recheck completed from 14:34:20 to 14:38:58 KST, BAGR-093 3/3, BLOR-289 13/13, DROP-141 2/2. All 18 result IDs and bindings match their saved plans and V2D linkages, and no staged media files remain. Each result is PRESENT_UNRESOLVED: second evidence exists, not a language decision or transcript quality pass.
