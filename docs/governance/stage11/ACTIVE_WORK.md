@@ -1,5 +1,11 @@
 # Stage11 subtitle workstream — active work
 
+### 2026-11-30 KST — true saved-evidence resume rehearsed without external calls
+
+- Ran the unchanged private V2 stages against isolated copies of the three checkpoint databases and exact saved targeted artifact/linkage pairs, with fresh transport and all new audio forbidden. Preserved originals and existing subtitles. Reused BAGR 47, BLOR 133 and DROP 26 verified receipts (206 total); all reached their first fresh targeted language judgment with no audio replay.
+- First-request private envelopes: DROP 11,070 bytes, BAGR 14,237 bytes, BLOR 39,789 bytes. Do not send BLOR's large envelope as-is after the earlier timeout history. Start with DROP as a narrow end-to-end continuation pilot after authorization, then bound any further requests; preserve validator and uncertainty handling.
+- No fresh requests, subtitles, production change or publication. Separate prior three-window comparison is not a native pipeline decision and must not be injected as one.
+
 ### 2026-11-30 KST — common rule in five-title dispatch replay
 
 - Reused the isolated five-title dispatch loop with a saved-receipt job callback and common meaning disposition. Visited 5/5, including all four following BAGR-093's review marker. BAGR queued for review in the replay result only; BLOR preserved as unverified; DROP kept; HSODA and DOKI not compared in this phase. Existing title states and hold reasons unchanged. Missing comparison is not a PASS.
