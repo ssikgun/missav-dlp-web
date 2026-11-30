@@ -1,5 +1,12 @@
 # Teddy Downloader / missav-dlp-web — CURRENT HANDOFF
 
+## 2026-11-30 KST | S11-MVP001 latest FNS-258 scene-delta verification
+
+- Exact latest 141-pair vs prior internally checked 142-pair: identical baseline ASR and 356 anonymous turn spans; 140 final cue intervals shared and 139 shared Japanese renderings byte-identical. At 01:16.624–01:19.284 Japanese text changed without a timing change. Korean differs in wording in 85 shared slots; this is not a count of meaning errors. Three prior sparse intervals remain blank in both outputs, including the 65-minute known risk.
+- Actual bounded new evidence in 51.99 s: two existing internal Whisper crops totaling 10 s around 05:53 and 06:14 plus one CT108 Codex text-only comparison with two additional retained controls. Both fresh audio samples suggested possible omissions, not a verified transcript, and did not reproduce a consistent speech/subtitle offset on the supported lines. The model judged selected current Korean meaning preserved in all four comparisons; for the two controls no fresh synchronization finding was made.
+- Ledger trace: 05:53.176–05:54.356 was excluded as UNCERTAIN after the late acoustic branch; 06:13.820–06:15.960 was excluded as unresolved in source/master review. Neither is a timed cue dropped by Korean translation. At 05:54.816–05:56.716 the current pipeline retained a distinct existing baseline cue that the previous trial omitted. These checked changes were not a blanket retime.
+- Two same-model hypotheses and sample-limited language judgment do not establish independent ground truth or exact recovered lines. No forced restoration or guessed dialogue; private files, production/NAS/Jellyfin and previous outputs verified unchanged. No full-title rerun or publication. Real recall/alignment and deployment remain HOLD/INCOMPLETE.
+
 ## 2026-11-30 KST | S11-MVP001 completion reporter regression passed
 
 - Replayed only the original and corrected final status/readback blocks against the exact preserved real FNS-258 artifacts and a typed result reconstructed from the hash-verified proof counter. The original block reproduced the field AttributeError before recording success. The corrected block returned PRIVATE_READY, 141 matched cues per track, zero overlaps, one actual targeted request and one omitted late uncertainty.
