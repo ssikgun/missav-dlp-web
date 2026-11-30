@@ -1,5 +1,11 @@
 # Stage11 subtitle workstream — active work
 
+### 2026-11-30 KST — BAGR-093 native source gate hold, narrowed to one unverified gap
+
+- Approved BAGR-only native run reused 47 receipts, completed one new transport-verified targeted readjudication from the three saved local evidence windows, and ended 16:20:01 KST. No translation or SRT output, no new audio, production or publication. Original hashes guarded.
+- Scope-preserving offline replay reused all 48 receipts and verified exactly one blocking long uncertain source interval, 7.180 s against the common 6 s guard; ratio warning is nonblocking. 25/308 groups unresolved; zero missed required prior evidence, unmapped groups or excessive cluster threshold. The 7.180 s span is completely outside prior saved audio windows and wholly unrepresented by existing Korean timing. This is a gap candidate, not proof of audible dialogue or missed meaning.
+- Do not lower the gate for a title or repeat the same textual adjudication. Next proposed step is exactly one protected local-only audio recheck of that span, subject to explicit user approval. No other title or production deployment implied.
+
 ### 2026-11-30 KST — DROP-141 saved checkpoint reaches private JA/KO SRT
 
 - Approved isolated Codex-only continuation from baseline Japanese ASR and the two saved local targeted windows. Initial run completed native re-adjudication and two translation parts; one 32-cue transport shard had no verified receipt and was not resent. Ordered 16+16 children completed the third part. The first final review was blocked before send by the local prompt limit; deterministic target chunking keeps neighboring context and native validators.
