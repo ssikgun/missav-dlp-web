@@ -1,5 +1,11 @@
 # Teddy Downloader / missav-dlp-web — CURRENT HANDOFF
 
+### 2026-11-30 17:21 KST | DROP-141 exact 60 s speaker-link diagnostic
+
+- Operator approved only 00:45–01:45. One existing internal VM122 GPU pyannote request completed in 63.03 s including source preparation; decoded interval and PCM receipt digest/source binding matched, temp media was cleaned, original source/KO hashes and Stage12 state unchanged. The model returned 16 standard turns and two anonymous clusters, not verified speaker identities or accuracy.
+- Replayed 53 saved Codex receipts with zero fresh external requests. Validated the original JA master byte-for-byte, then in a separate in-memory diagnostic used the native source/group and JA materialization functions with newly attached speaker evidence. Of 169 JA master cues, 18 carried traceable time-overlapping speaker links; 150 entirely outside the window remained UNKNOWN; no text, cue ID, source ownership, order, or timing changed. This projection is not a new speaker-aware Codex receipt and was not exported to a working subtitle.
+- Replayed JA/KO SRTs byte-identical to previously verified DROP private outputs. End-to-end speaker-aware KO line formatting, human speaker-quality ground truth, full-title or five-title behavior, and rollout remain unverified. No follow-up model/audio run, external transport, existing subtitle write, or publication.
+
 ### 2026-11-30 17:16 KST | Speaker-evidence gate: five-title checkpoint audit
 
 - Three prior outputs are provisional: BAGR and DROP technically verified under the current work; HSODA has a prior paired candidate with a mixed/borderline meaning sample. BLOR is pending a scoped resumption from cached evidence; DOKI's unverified singleton must not be blindly repeated. No five-title deployment claim.
