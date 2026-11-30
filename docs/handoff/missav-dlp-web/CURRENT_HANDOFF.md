@@ -1,5 +1,12 @@
 # Teddy Downloader / missav-dlp-web — CURRENT HANDOFF
 
+## 2026-11-30 Stage11 V2 isolated five-title pilot
+
+- 11:06:50-12:07:12 KST, 3,621 seconds elapsed. All five started, none produced paired SRT. Harness exit 0 means scheduling concluded, not a quality pass. Prior ASR and legacy Korean subtitle hashes matched; no new audio/speaker pass, no publication, and no production queue changes.
+- Queue isolation PASS: after distinct per-title holds the loop started the next work. Two titles checkpointed after 12 and 64 new calls; the second pass was skipped by the shared breaker after two unverified transport attempts. Live checkpoint resume INCOMPLETE, zero reused calls. Totals: 178 call starts, 176 transport-verified responses (not necessarily semantically accepted), two ambiguous starts that must not be blindly reissued.
+- One additional title was held for an exact JA batch binding mismatch: response had all eight groups, but an 18-character token instead of the exact 20-character request token. Offline replay reproduced the rejection from 22 verified transport receipts without new inference. The other two holds were missing verifiable transport receipts; the shared upstream cause was not demonstrated.
+- Legacy comparison, timing/layout, content quality, and speaker quality INCOMPLETE; there is no output to compare. Production deployment remains HOLD. Preserve receipts and published subtitles. Next, classify transport failures before attributing systemic outage, and validate a generic batch-token/retry correction without weakening identity checks or rerunning successful calls.
+
 ### 2026-11-30 KST: second-title shared-rule shadow calibration (sample only)
 
 - User authorized existing DASS-884 Japanese ASR text in the existing Codex path solely for isolated source adjudication. One bounded sample across 12 spaced source-group strata completed exit 0, 355.74s, 21/21 validated receipts, 144 of 1,872 groups. Full initial source would need 291 compact requests versus current ceiling 128. No new audio/video processing or transfer, speaker stage, translation, SRT, production change or publish eligibility. Holding and rollout unchanged.
