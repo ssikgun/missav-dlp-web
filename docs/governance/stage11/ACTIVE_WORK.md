@@ -1,5 +1,10 @@
 # Stage11 subtitle workstream — active work
 
+### 2026-11-30 17:07 KST | BAGR legacy-only timing breakdown (offline)
+
+- Using unchanged legacy and verified private KO, computed 23 old-only intervals across 19 clusters (2 s join rule), 47.26 s net length. The largest single interval, cluster net, and total in any rolling 60 s period were each 5.96 s. No observed time concentration in this comparison.
+- 43.36 s overlap source intervals intentionally withheld as unresolved. Outside those flags, 3.90 s in five pieces overlap baseline ASR; 2.88 s are in the JA Master and trace to three final-review OMIT/SOURCE_NOISE dispositions, and 1.02 s do not overlap JA Master. These statuses are review evidence only, not proof of true silence or full comprehension. No repeat audio, external call, existing SRT write, or publication. Comparison not used to promote unsupported speech.
+
 ### 2026-11-30 17:00 KST | BAGR late uncertainty timing cross-check
 
 - All six late translation audio-review flags were fully covered by the timings of both the legacy and new KO files (zero candidate-uncovered seconds over these flagged intervals). This establishes no gap at those times, not correctness of the dialogue. No repeat audio, publication, or write to the source or existing subtitle. Further comparison should prioritize actual timeline differences rather than repeat these same intervals.
