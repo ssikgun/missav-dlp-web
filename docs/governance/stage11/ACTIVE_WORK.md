@@ -1,5 +1,11 @@
 # Stage11 subtitle workstream — active work
 
+### 2026-11-30 KST — DROP-141 saved checkpoint reaches private JA/KO SRT
+
+- Approved isolated Codex-only continuation from baseline Japanese ASR and the two saved local targeted windows. Initial run completed native re-adjudication and two translation parts; one 32-cue transport shard had no verified receipt and was not resent. Ordered 16+16 children completed the third part. The first final review was blocked before send by the local prompt limit; deterministic target chunking keeps neighboring context and native validators.
+- Final continuation 16:12:32–16:14:02 KST; replayed 48 verified responses, added 5 verified requests. Independent readback passed exact Codex settings, all four output hashes, original ASR/legacy SRT hashes, Japanese–Korean timing parity, and no overlap. Each candidate SRT has 168 cues, old Korean 173; 167 timings match exactly; old-only total 12.560 s (longest 4.180 s), candidate-only 2.100 s.
+- Trial remains provisional: 7 preserved source uncertainties and 4 post-translation audio requests. Full semantic quality, timing versus original audio, speaker accuracy and integrated production readiness are not proven. No new ASR/media access or operational writes and Stage12_publish_eligible remains false. Preserve original subtitles.
+
 ### 2026-11-30 KST — true saved-evidence resume rehearsed without external calls
 
 - Ran the unchanged private V2 stages against isolated copies of the three checkpoint databases and exact saved targeted artifact/linkage pairs, with fresh transport and all new audio forbidden. Preserved originals and existing subtitles. Reused BAGR 47, BLOR 133 and DROP 26 verified receipts (206 total); all reached their first fresh targeted language judgment with no audio replay.
