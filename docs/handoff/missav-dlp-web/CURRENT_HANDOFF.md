@@ -1,5 +1,9 @@
 # Teddy Downloader / missav-dlp-web — CURRENT HANDOFF
 
+### 2026-11-30 13:21 KST — five-work isolated continuation (in progress)
+
+All five jobs were visited in the same common run; a work-local failure did not block the following works. One paired provisional JA/KO output exists and was independently verified offline without repeating the model work: four artifact hashes and source/old-track hashes match, 256 of 265 legacy timing intervals are exact matches, with no overlaps or new timed intervals. The runner's post-output bookkeeping incorrectly treated the Codex provenance mapping as a Boolean; the separate verifier now checks exact provenance settings and the private/non-publishable flags. Missing legacy intervals total 15.22 s; longest single interval 2.9 s. This is an integrity/timing result, not a meaning or speaker pass. Three work-local unverified receipts are held; one service timeout was directly confirmed in the host journal. The longest work resumed from its prior slice automatically. No production change, publication, raw-audio replay, new scope, or release approval.
+
 ## 2026-11-30 Stage11 common recovery + five-title continuation in progress
 
 - Personal viewing acceptance: preserve the material dialogue and scene meaning. Commercial translation polish is not a release gate; demonstrably unsupported speech or speaker assignments must not be invented. Keep deterministic timing, identity and private-output safety checks.
