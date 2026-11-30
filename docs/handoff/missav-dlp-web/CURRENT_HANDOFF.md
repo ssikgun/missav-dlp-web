@@ -1,5 +1,11 @@
 # Teddy Downloader / missav-dlp-web — CURRENT HANDOFF
 
+### 2026-11-30 16:57 KST | BAGR-093 bounded omission private candidate verified
+
+- After the first deliberate 48-new-request slice stopped with all 48 new receipts verified, a dry replay re-used 96 verified receipts and re-bound the exact next previously unsent request. Resumed slice reused 96 and verified one new request; final status PRIVATE_READY, no new ASR or broader source scope.
+- Independent proof check: 276 JA and 276 KO cues with identical paired timing and zero overlaps; four bound artifact hashes and unchanged baseline/existing KO verified. All 26 unresolved source keys (including one isolated invalid oversized output) were excluded from the JA Master and retained in the private uncertainty audit only. Six late audio flags remained recorded; not a claim of confirmed missing speech or a request to repeat ASR.
+- Existing KO had 298 cues; 272 exact intervals matched; 47.26 seconds legacy-only, 13.66 seconds candidate-only. Timing consistency PASS; semantic/speaker/source coverage quality not established from these facts. No replacement or Stage12 publication. DROP unchanged on replay, other titles not re-run in this checkpoint.
+
 ### 2026-11-30 16:42 KST | Common bounded-uncertainty candidate, private trials only
 
 - Operator approved moving on after bounded uncertainty checks by omitting unsupported dialogue, not promoting it. An isolated long span and global ratio are warnings; multiple source groups concentrated within the existing joined-span limit, missing required evidence, or detached timing/coverage still stop private output. This does not prove scene comprehension or authorize Stage12. No title exception, new ASR, or operating change.
