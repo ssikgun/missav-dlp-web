@@ -1,5 +1,11 @@
 # Stage11 subtitle workstream — active work
 
+## 2026-11-30 KST — archived V2 outcomes through the isolated durable queue
+
+- **S11_V2_ARCHIVED_SHADOW=PASS.** A single operator-approved, nonpublishing CT108 run used the real selector, claim sequence, title locks and SQLite transitions exclusively against a disposable isolated queue. BLOR-289's bound prior `HOLD` (49/843 unresolved) persisted as `UNRESOLVED`, with no output. The same loop automatically selected DROP-141 next.
+- DROP-141's retained private V2 output verified all four proof-bound artifact hashes and stored input bindings; the 168 Japanese/Korean cue timings matched and did not overlap. The isolated `GENERATED` state represents the verified existing result, **not** new generation. All 18 archived inputs matched before and after. No title-specific processing exception or additional retries were used.
+- No production queue read/write, new model/ASR/media use, subtitle replacement, NAS/Jellyfin publication or production configuration change. The normal service remains inactive and timer disabled. This is archived-evidence scheduling proof; V2 production entry binding and a new live title run remain unverified. Preserve the existing queue and subtitle files.
+
 ## 2026-11-30 KST — fail-closed isolated V2 scheduler fixture
 
 - **S11_V2_ISOLATED_SCHEDULING=PASS (synthetic fixture only).** A scratch-only scheduling entry is disabled unless explicitly selected, rejects missing opt-in and non-scratch `/opt` output before opening the database, enforces fixture-only inputs and queue membership, and rejects same-run replay. No publisher or legacy fallback dependency is wired.
