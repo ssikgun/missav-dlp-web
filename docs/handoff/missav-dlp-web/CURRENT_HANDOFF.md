@@ -1,5 +1,11 @@
 # Teddy Downloader / missav-dlp-web — CURRENT HANDOFF
 
+### 2026-11-30 17:16 KST | Speaker-evidence gate: five-title checkpoint audit
+
+- Three prior outputs are provisional: BAGR and DROP technically verified under the current work; HSODA has a prior paired candidate with a mixed/borderline meaning sample. BLOR is pending a scoped resumption from cached evidence; DOKI's unverified singleton must not be blindly repeated. No five-title deployment claim.
+- All five saved baselines lacked standalone speaker evidence in the selected artifact directory. The actual BAGR/DROP continuation constructs the review plan without a speaker provider; their privately verified Japanese masters contain 279/169 UNKNOWN cues respectively and zero attached speaker evidence. This is not proof that the deployment path is broken, and it is not a speaker-quality PASS.
+- Separate offline-only speaker tests passed (utterance/source timing/UNKNOWN smoke; six coverage and batch tests using the installed STT interpreter and simulated worker). Source binding and bounded GPU support exist in the isolated candidate. Measured offline plans would touch 44 BAGR or 53 DROP windows if run whole; no new model/audio action or transmission was performed. Start with a separately approved bounded local window to verify timestamps and reference propagation rather than claiming quality or restarting both titles.
+
 ### 2026-11-30 17:07 KST | BAGR legacy-only timing breakdown (offline)
 
 - Using unchanged legacy and verified private KO, computed 23 old-only intervals across 19 clusters (2 s join rule), 47.26 s net length. The largest single interval, cluster net, and total in any rolling 60 s period were each 5.96 s. No observed time concentration in this comparison.
