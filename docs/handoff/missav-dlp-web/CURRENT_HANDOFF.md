@@ -1,5 +1,11 @@
 # Teddy Downloader / missav-dlp-web — CURRENT HANDOFF
 
+### 2026-11-30 KST: second-title shared-rule shadow calibration (sample only)
+
+- User authorized existing DASS-884 Japanese ASR text in the existing Codex path solely for isolated source adjudication. One bounded sample across 12 spaced source-group strata completed exit 0, 355.74s, 21/21 validated receipts, 144 of 1,872 groups. Full initial source would need 291 compact requests versus current ceiling 128. No new audio/video processing or transfer, speaker stage, translation, SRT, production change or publish eligibility. Holding and rollout unchanged.
+- First-pass sample: 8/144 unresolved (5.56%), eight separate timed clusters, longest 3.600s, zero unmapped groups and zero flagged groups missing mandatory second evidence in this sample. No audio recheck was run. All tested 2%/3%/5% shadow limits held solely on ratio; 6s single and 10s cluster ceilings did not trigger. This is not a title-level quality or recall judgment.
+- FNS-258's four spread-out locations continued with warning at 3%/5%; the DASS comparison shows a low hard ratio alone may again stall on scattered short uncertainty. Do not tune a pass threshold from two titles. Recommend separating an advisory ratio from hard holds for missing required evidence, concentrated/topically material gaps evidenced by the source, or independently supported broad coverage failures; before rollout also resolve the existing call limit on long dense inputs. No policy activation or title exception.
+
 ### 2026-11-30 KST: title-independent omission guard shadow evaluation (not enabled)
 
 - Owner chose one shared review policy, no per-title exception. Ran an isolated deterministic metrics prototype; no ASR, Codex, external transfer, output SRT creation or publisher/queue activity. The existing guard still applies. Candidate metrics are unresolved-group fraction with exact denominator, longest timed unresolved source span and largest cluster span (join at <=2s), with hard holds when mandatory recheck evidence, timings or denominator are missing. Long source gaps missed entirely by ASR require separate speech/coverage evidence; this guard is not a recall or semantic-completeness metric.
