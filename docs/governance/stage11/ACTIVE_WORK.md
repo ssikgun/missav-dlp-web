@@ -1,5 +1,11 @@
 # Stage11 subtitle workstream — active work
 
+## 2026-11-30 Stage11 V2 shared-stop isolation, bounded live candidate
+
+- The private pilot no longer infers shared failure by counting unverified title-local requests. A no-inference runtime preflight guards only the first fresh reservation per slice; if it fails, block new requests without disabling exact saved-response reuse. Existing ambiguous attempts remain quarantined. Two entry-point integration scenarios verified 176 replays each; 17 checkpoint/comparator/compact source unit tests passed.
+- 12:37:23-12:38:22 KST, exit 0. Ran the previously authorized text-only CT108 Codex route on original checkpoint copies, with at most one fresh request for each of the two resumable checkpoints. After two ambiguous attempts stayed quarantined and the received-invalid batch failed validation, the two remaining jobs resumed automatically: 12 and 64 previous responses reused respectively; one fresh response each verified and accepted before the intentional next checkpoint. All 178 prior journal rows preserved; 176 old verified responses reused and two new verified rows created. Existing ASR/KO hashes checked; no new AV, no production changes or publication.
+- This passes bounded live queue isolation and checkpoint advancement. It does not pass finished-subtitle quality, full-title completion, or the one-time retry path for a received-invalid result. Keep deployment on HOLD. Next: wire and verify one proof-bound retry for a received-invalid compact JA batch without changing prior receipt identities, then continue the eligible checkpoints without restarting the five-title pilot.
+
 ## 2026-11-30 Stage11 V2 offline checkpoint recovery verification
 
 - Ran the exact pipeline entry point with isolated SQLite copies, original request bindings, and a zero-new-call budget. All 176 saved transport responses replayed, with zero model or audio calls. Original stores and ASR/legacy subtitle hashes were unchanged. No new subtitle output or publication.
