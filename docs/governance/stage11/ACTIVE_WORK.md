@@ -1,5 +1,11 @@
 # Stage11 subtitle workstream — active work
 
+### 2026-11-30 KST — BAGR-093 legacy gap trace
+
+- The preserved, hash-matched legacy Korean SRT came from ASR_ONLY. The controller reports 294 KEEP, 10 OMIT and 4 REQUIRE_SECOND_EVIDENCE baseline decisions only as title-level counts. External Japanese validation failed and alignment was not attempted.
+- The candidate with the long Korean timing gap binds to one source. That source is not among the four previously targeted sources, and no old targeted window overlaps this candidate window. No per-cue reason is available in these artifacts; aggregate OMIT counts cannot prove deliberate omission here. Current V2 saved receipts are source-adjudication replies, not translation or final-quality receipts; no BAGR V2 SRT exists.
+- Keep this as a distinct legacy translation/coverage candidate rather than incorrectly asserting an ASR miss or a deliberate omission. No new processing or production changes.
+
 ### 2026-11-30 KST — Stage11: local comparison of the 12 scene-relevance candidates
 
 - Read-only comparison checked exact preserved ASR/legacy Korean subtitle hashes, rechecked stored second evidence, and used no external requests or new media processing. All 12 candidate windows intersect old Korean cues; none is wholly absent. None has exact normalized Japanese agreement with the overlapping baseline ASR (not a semantic difference or an accuracy score).
