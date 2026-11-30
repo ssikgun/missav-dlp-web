@@ -1,5 +1,11 @@
 # Teddy Downloader / missav-dlp-web — CURRENT HANDOFF
 
+### 2026-11-30 KST: FNS-258 final isolated readiness check (HOLD, not deployed)
+
+- The first readiness wrapper selected system Python instead of the existing Stage11 virtualenv; its missing audio dependencies caused an exit 3 after 26.56 seconds with zero Codex or speaker calls. The same corrected completion launcher then ran with the existing Stage11 virtualenv, whose PyAV and NumPy imports were verified; no dependency or service was installed or changed.
+- The corrected fresh run reached terminal HOLD / exit 2 at 10:30:51 KST (782.86 seconds). It completed 144 Whisper baseline cues and 23/23 anonymous speaker windows (356 spans), then recorded 37 Codex source calls and one targeted internal audio request. The source guard stopped the run before translation with PRIVATE_SOURCE_OMISSION_BOUND_EXCEEDED. No new subtitle pair was produced. The production guard and original preservation check passed; Stage12 publish eligibility stayed false.
+- This guard has two independent predicates: the private limit of two unresolved source groups, and the requirement for second audio evidence when originally requested. The terminal receipt does not distinguish the two; do not infer more than two omissions from the reason code or conflate this with the two earlier sampled locations. Historical isolated subtitles and successful stage evidence remain intact. Do not repeat the entire title or relax the guard by default. Determine whether the preserved source receipts can distinguish the predicates without additional inference; any relaxation of the release criteria or production pilot needs separate express approval.
+
 ## 2026-11-30 KST | S11-MVP001 latest FNS-258 scene-delta verification
 
 - Exact latest 141-pair vs prior internally checked 142-pair: identical baseline ASR and 356 anonymous turn spans; 140 final cue intervals shared and 139 shared Japanese renderings byte-identical. At 01:16.624–01:19.284 Japanese text changed without a timing change. Korean differs in wording in 85 shared slots; this is not a count of meaning errors. Three prior sparse intervals remain blank in both outputs, including the 65-minute known risk.
