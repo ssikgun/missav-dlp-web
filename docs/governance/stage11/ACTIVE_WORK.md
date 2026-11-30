@@ -1,5 +1,11 @@
 # Stage11 subtitle workstream — active work
 
+### 2026-11-30 KST — Stage11: local comparison of the 12 scene-relevance candidates
+
+- Read-only comparison checked exact preserved ASR/legacy Korean subtitle hashes, rechecked stored second evidence, and used no external requests or new media processing. All 12 candidate windows intersect old Korean cues; none is wholly absent. None has exact normalized Japanese agreement with the overlapping baseline ASR (not a semantic difference or an accuracy score).
+- With a 250 ms tolerance on both sides of existing ASR/Korean cues, six windows have continuous existing Korean timing coverage over all candidate speech spans and six have partial timing gaps. Two contain a contiguous span of at least 1 s absent from BOTH baseline ASR and Korean timing: BLOR-289 one (1.630 s) and DROP-141 one (3.760 s). BAGR-093 has a long Korean-only timing gap while mostly covered by baseline ASR (longest joint gap 0.336 s).
+- Prioritize the two joint timing-gap candidates and trace the BAGR translation/omission decision separately using saved receipts. Timing and isolated text relevance do not prove that any spoken line was missed. No SRT, original, deployment, or publication changes.
+
 ### 2026-11-30 KST — Stage11: bounded second-evidence text triage completed
 
 - One approved pinned CT108 Codex request completed 15:02:13 KST (exit 0); exact 18 anonymous window results and six evidence file hashes validated. Only new transcript strings were sent, no raw audio, video, title IDs, source paths, timings or legacy subtitles.
