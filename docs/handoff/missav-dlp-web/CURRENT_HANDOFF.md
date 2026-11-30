@@ -1,5 +1,13 @@
 # Teddy Downloader / missav-dlp-web — CURRENT HANDOFF
 
+## 2026-11-30 KST | S11-MVP001 instrumented FNS-258 cold result and readback
+
+- The private candidate generated a paired result in a single fresh run without checkpoints or human intervention. 1119.22 s to terminal reporting, 144 Whisper baseline cues, 23/23 GPU speaker windows (356 anonymous turn spans), three source-gap audit nominees, zero extra candidate-stage Whisper calls, 54 observed CT108 Codex CLI dispatches. No Hermes execution.
+- Actual positive late acoustic branch PASS for this run: one 2.380-second window triggered after translation, one internal GPU check returned one hypothesis, and Codex marked it UNCERTAIN. The pair omitted that late cue rather than guessing it, in addition to two source-stage uncertainty groups. Hash-verified proof binds this specific verdict, Japanese Master and baseline.
+- Paired artifact readback PASS: 141 Japanese and Korean cues, identical intervals, positive durations, no overlaps, one line per cue, two SRTs and complete expected proof set. Published or eligible: NO. Earlier fallback and production/NAS/Jellyfin unchanged; staging media cleaned.
+- Outer test launcher status FAIL (exit 3) only after it had generated and structurally checked the verified pair: its final status reporter referenced nonexistent result field targeted_asr_requests rather than targeted_asr_requests_started. Reconfirmed with field inspection and independently revalidated immutable artifact hashes/timing without inference. Corrected field in a new isolated launcher copy, compile and exact reference checks passed. Original status and files remain preserved; no second whole-title rerun and no claim of a clean original wrapper exit. The former separate Codex failure was not reproduced but its historical cause is not known.
+- Private one-shot generation and actual late guard behavior PASS; technical SRT timing structure PASS; wrapper original FAIL with isolated correction verified statically. Exact speech alignment, speaker identity/turn accuracy, dialogue recall and translation quality remain INCOMPLETE on bounded evidence. No promotion of provisional artifacts, no setting changes, and Stage12/production deployment remains HOLD.
+
 ## 2026-11-30 KST | S11-MVP001 instrumented FNS-258 cold validation started
 
 - Owner authorized continued isolated validation until an operating decision is necessary. One fresh FNS-258 attempt started on the current isolated candidate `da091866d90232d2405862bca88d76ba11541542`, with new source capture, existing GPU Whisper and pyannote and CT108 Codex-only language phases. No checkpoints seeded into this cold run; earlier proven files remain frozen.
