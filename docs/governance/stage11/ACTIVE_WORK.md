@@ -1,5 +1,11 @@
 # Stage11 subtitle workstream — active work
 
+### 2026-11-30 KST — common conservative subtitle follow-up rule validated offline
+
+- Teddy approved the same rule for every title. For a validated meaning comparison, ALREADY_CONVEYED keeps the subtitle even if a timing gap exists; UNCERTAIN, unknown or missing evidence preserves the existing subtitle and never invents dialogue; POSSIBLE_MEANING_GAP creates a review candidate, not an automatic insertion or a confirmed omission. No disposition from this shadow rule blocks an unrelated work or authorizes publication.
+- Pure-function shadow replay passed all three actual saved comparison receipts and missing/unknown evidence cases: DROP-141 KEEP_EXISTING, BLOR-289 PRESERVE_UNVERIFIED, BAGR-093 QUEUE_MEANING_REVIEW. Labels only; no new model calls or data transfer. This tests the routing rule, not correctness of the underlying speech, completeness of the works, or an integrated queue.
+- No title-specific production logic, no SRT replacement, and no runtime, queue, NAS, Jellyfin or deployment change. BAGR remains a review candidate rather than a confirmed edit. Next integration should reuse the existing isolated checkpoint/queue interfaces and preserve Stage12 ineligibility until separately authorized.
+
 ### 2026-11-30 KST — three-window scoped text cross-check complete
 
 - Approved pinned Codex text-only request exited 0 at 15:16:16 KST. Three anonymous windows, one each from BAGR-093, BLOR-289 and DROP-141; only contained existing Japanese ASR, contained legacy Korean cues, and corresponding local recheck text. No audio, media, timing, paths, identity, or adjacent context were sent. Input hashes unchanged.
