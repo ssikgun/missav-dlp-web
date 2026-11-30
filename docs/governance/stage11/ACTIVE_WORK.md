@@ -1,5 +1,11 @@
 # Stage11 subtitle workstream — active work
 
+### 2026-11-30 KST: FNS-258 source guard cause confirmed (read-only exact replay)
+
+- Rebuilt the same source plan from the preserved 144-cue baseline and 356 anonymous speaker spans and revalidated all 37 cached Codex receipts against exact prompt/schema/settings. The one earlier targeted-audio record was reused. No new outside or internal model requests ran; neither the earlier artifacts nor production changed.
+- The unchanged guard reproduced HOLD: four unresolved source groups out of 144 (four uncertain source members), exceeding the configured limit of two. Zero groups lacked required second-audio evidence. This is the count guard, not an inference or runtime crash, and it is not a measure of dialogue completeness or plot significance.
+- No threshold, final subtitles or publishing changed. Proposed for owner review only: a single FNS-258 private completion replay at a cap of four, exact existing source/targeted receipts retained, skip unresolved source text without invention, unchanged targeted retry limits and continued fail-closed publication. General policy and one-title production pilot remain separately approval-gated.
+
 ### 2026-11-30 KST: FNS-258 final isolated readiness check (HOLD, not deployed)
 
 - The first readiness wrapper selected system Python instead of the existing Stage11 virtualenv; its missing audio dependencies caused an exit 3 after 26.56 seconds with zero Codex or speaker calls. The same corrected completion launcher then ran with the existing Stage11 virtualenv, whose PyAV and NumPy imports were verified; no dependency or service was installed or changed.
