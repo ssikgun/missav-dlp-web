@@ -1,5 +1,11 @@
 # Teddy Downloader / missav-dlp-web — CURRENT HANDOFF
 
+### 2026-11-30 KST — BLOR targeted readjudication and queue isolation
+
+- Under the approved Japanese-text-only boundary, a private replay reused 133 verified receipts and the 13 retained local audio-evidence windows. Native targeted readjudication used seven verified Codex requests of at most two groups each; first envelope 9,007 bytes, total run 141.88 s. No audio, media or existing Korean subtitle sent. Local preflight initially refused an unresolved runner path before any call; pinned runner resolution preserved the request identity. Three historical ambiguous transport entries were untouched.
+- Terminal HOLD: 49 of 843 source groups unresolved, clustered into 43 spans, largest 26 s. Required evidence missing and unmapped counts were both zero. Concentrated-span criteria kept the hold. No new SRT and no conclusion about actual scene comprehension. Existing subtitle and production remain unchanged; ineligible for publication.
+- Read-only five-title dispatch replay consumed this exact terminal result and visited all five, including all three titles after BLOR; it preserved BLOR as unverified without blocking other titles. No new inference or production queue test. Do not rerun the same evidence or add a title-specific exception.
+
 ### 2026-11-30 17:39 KST | DROP exact-window speaker-aware Korean smoke
 
 - One operator-approved pinned CT108 Codex request completed (19 fully contained JA cues, anonymous speaker hints and same-window JA context only, 7,402-byte fixed prompt). The initial local envelope was refused before runner invocation because its timeout was not the pinned 180 s; repaired that client-only field without changing prompt/schema digest. Only the corrected run reached the model; no retry or additional evidence transfer.
