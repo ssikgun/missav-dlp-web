@@ -1,5 +1,9 @@
 # Stage11 subtitle workstream — active work
 
+### 2026-11-30 17:00 KST | BAGR late uncertainty timing cross-check
+
+- All six late translation audio-review flags were fully covered by the timings of both the legacy and new KO files (zero candidate-uncovered seconds over these flagged intervals). This establishes no gap at those times, not correctness of the dialogue. No repeat audio, publication, or write to the source or existing subtitle. Further comparison should prioritize actual timeline differences rather than repeat these same intervals.
+
 ### 2026-11-30 16:57 KST | BAGR-093 bounded omission private candidate verified
 
 - After the first deliberate 48-new-request slice stopped with all 48 new receipts verified, a dry replay re-used 96 verified receipts and re-bound the exact next previously unsent request. Resumed slice reused 96 and verified one new request; final status PRIVATE_READY, no new ASR or broader source scope.
