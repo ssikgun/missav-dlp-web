@@ -1,5 +1,11 @@
 # Stage11 subtitle workstream — active work
 
+## 2026-11-30 Stage11 V2 offline checkpoint recovery verification
+
+- Ran the exact pipeline entry point with isolated SQLite copies, original request bindings, and a zero-new-call budget. All 176 saved transport responses replayed, with zero model or audio calls. Original stores and ASR/legacy subtitle hashes were unchanged. No new subtitle output or publication.
+- Tested ambiguous cases first: 38 and 40 verified responses replayed, then each stopped at its original unverified attempt without calling the provider. The independent invalid response reproduced its semantic validation hold after 22 responses. Even after those cases, the two healthy checkpoints replayed 12 and 64 responses and stopped exactly at the first uncached request. The latter stop was intentional and confirms the resume boundary, not completion of the next live request.
+- The isolated strict request-schema candidate binds the exact compact JA token without weakening response identity validation. Ten compact-source unit tests passed. Schema changes alter request identity: do not relabel previous receipts; use original request identities for replay. Live schema enforcement, bounded rejected-batch retry, integrated shared circuit-breaker correction, and live end-to-end resume remain unverified. No deployment.
+
 ## 2026-11-30 Stage11 V2 isolated five-title pilot
 
 - 11:06:50-12:07:12 KST, 3,621 seconds elapsed. All five started, none produced paired SRT. Harness exit 0 means scheduling concluded, not a quality pass. Prior ASR and legacy Korean subtitle hashes matched; no new audio/speaker pass, no publication, and no production queue changes.
