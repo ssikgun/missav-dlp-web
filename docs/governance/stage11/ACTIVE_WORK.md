@@ -1,5 +1,14 @@
 # Stage11 subtitle workstream — active work
 
+## 2026-12-03 KST - S11-MVP001: unattended single-title V2 result and handoff
+
+**IN_PROGRESS. Single-title review generation passed; no production rollout or semantic-quality sign-off.**
+
+- One separately authorized V2 run completed without human intervention after launch, from prepared Japanese recognition and segment inputs through the Japanese master, Korean translation, and both review SRTs. Elapsed 39m 23s; 116 Japanese and 60 Korean verified batches. Each SRT has 720 aligned cues, zero overlaps, and 10 short-duration warnings. This does not prove an automatic download-to-publication path.
+- Against the existing Korean subtitle, 720 exact time slots matched and 43 archive-only slots (64.38s total) remained; there were no new-only time slots. Four targeted local audio rechecks (6.06s total) did not substantiate any full missing cue. Preserve both versions unchanged. Earlier isolated outputs and archived recovery checks remain review evidence only; file/timing checks do not prove semantic quality.
+- Reuse verified work. Distinguish system failures from uncertain dialogue. After at most two targeted evidence checks, omit unsupported cues from the review output and log material gaps; do not rerun an entire title or guess dialogue. A failed or held title must not block the next title.
+- Next: exercise the intended queue entry on a small, isolated, nonpublishing batch and verify that a held/failed title is recorded and that the following eligible title generates fresh JA/KO SRTs. Reuse existing file checks and spot-check only material meaning/sync. Synthetic and archive-only queue results are not proof of fresh batch generation. No Stage12, NAS or Jellyfin publication. Title IDs, local artifact paths and run receipts are retained in a private operator handoff.
+
 ## 2026-12-03 KST — S11-MVP001: isolated progress and next delivery milestone
 
 **Status: IN_PROGRESS. This is a progress record, not a release approval.**
