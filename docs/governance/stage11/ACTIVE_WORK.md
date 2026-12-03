@@ -1,5 +1,14 @@
 # Stage11 subtitle workstream — active work
 
+## 2026-12-03 KST — S11-MVP001: isolated progress and next delivery milestone
+
+**Status: IN_PROGRESS. This is a progress record, not a release approval.**
+
+- After the archived 11/30 scheduling check below, five previously tested inputs produced paired JA/KO SRTs in isolated runs. The held input now also has a 797-cue review pair; 47 unresolved source candidates were kept separate, not fabricated into cues. A later single-input pilot produced a 713-cue JA/KO review pair with identical cue timestamps and zero overlaps. These are artifact and structural results, not a semantic-quality or production PASS.
+- Existing versus new Korean subtitles were compared across the five earlier inputs using time-aligned cue groups. Reading speed improved in some samples and regressed in another. The comparison does not establish uniformly better fidelity or justify replacement. The isolated recovery path reuses validated work, splits only a timed-out batch for its bounded retry, and distinguishes an infrastructure failure from uncertain dialogue. No production binding or Stage12/NAS/Jellyfin change was made by this work.
+- **Next:** consolidate the working isolated changes into one V2 candidate. Reuse existing scheduling and structural checks. Inspect only material suspected omissions, mistranslations, or sync defects in the latest saved output; do not rerun the whole input solely for review. Target remaining material gaps in missing-speech recovery, evidence-backed speaker changes, and redundant model calls rather than adding another queue harness.
+- **Finish criterion for the proposed limited trial:** one separately authorized fresh input follows the intended automatic entry point through both SRTs without manual intervention; reuse existing file and timing checks, and check a small sample for comprehensible flow, major meaning errors, and sync. Do not invent dialogue or speaker labels. Limit additional evidence checks to two for an unresolved cue within the agreed candidate scope. Keep material uncertainty review-only, preserve existing data, and allow the next title to proceed. Fix only an observed blocker before retest. Production enablement, any external expansion, and Stage12 publication still require separate authorization under the current contract.
+
 ## 2026-11-30 KST — archived V2 outcomes through the isolated durable queue
 
 - **S11_V2_ARCHIVED_SHADOW=PASS.** A single operator-approved, nonpublishing CT108 run used the real selector, claim sequence, title locks and SQLite transitions exclusively against a disposable isolated queue. BLOR-289's bound prior `HOLD` (49/843 unresolved) persisted as `UNRESOLVED`, with no output. The same loop automatically selected DROP-141 next.
