@@ -515,6 +515,14 @@ One authorized dialogue-heavy local holding, strict Codex-only private generatio
 - Outcome: speaker extraction/attachment previously verified technically, final speaker quality INCOMPLETE; lines/sentences INCOMPLETE; JA/KO quality INCOMPLETE; final timing INCOMPLETE; this trial's unattended completion FAIL; time to HOLD measured, full processing duration INCOMPLETE; deployment readiness INCOMPLETE. No production deployment.
 - Next candidate gate (offline): revalidate the 20 receipt bindings against the exact source plan, verify and rehearse split/resume only at the failed batch, and expose a sanitized timeout class without logging dialogue. No live resubmission under the completed attempt's approval.
 
+## 2026-12-04 — VM122 isolated Whisper worker and single private invocation
+
+- Updated the Stage11 Whisper-only launcher in canonical source commit 344aabc to remove the stale local-LLM API readiness check. Existing model snapshot identity, startup/runtime VRAM floors, 900-second worker limit and exact-child cleanup remain.
+- Created a separate owner-only VM122 checkout pinned to 344aabc and a separate owner-only worker config copy. The existing read-only worker preflight passed, including source identity and cached model-file availability. The production worker config, services and timers were not changed; no local LLM was started.
+- After confirming and using the same shared title lock as the participating container, the one approved private generation invocation passed the saved retry-state, source/NAS fingerprint and absent-destination checks. It stopped during the existing read-only translator-profile SSH preflight with Stage11DeploymentTransportError; direct profile-host SSH returned exit 255. No Whisper request, Codex turn, transcript or JA/KO SRT was produced. The private retry row remains FAILED_RETRYABLE with no artifact/report paths. No production queue/database, NAS/Jellyfin, service/timer, deployment or publication changes occurred.
+- The profile provider/model identity could not be read, so this invocation does not establish that the route uses internal Codex CLI. The single invocation approval is consumed. Next: restore profile-host SSH and verify the dedicated profile resolves to the internal Codex CLI; only then request a new single-title private run approval. No validator tool was added.
+
+
 ## 2026-11-27 — SIWC candidate diff review PASS; official eligibility gate BLOCKED
 
 - **CANONICAL_SOURCE / AUTHORIZATION.** Repository `ssikgun/missav-dlp-web`, branch `teddy-subtitle-stage11`; latest pre-review remote SHA and approval SHA `2be63da7fd9e1c6284942f88dae4259a35e31028`. Common contract 1.0.1, Stage11 contract 2.1.0, `S11-MVP001=IN_PROGRESS`. User authorized this bounded source/promotion review and documentation-only canonical update; source promotion and deployment are explicitly outside this authorization.
