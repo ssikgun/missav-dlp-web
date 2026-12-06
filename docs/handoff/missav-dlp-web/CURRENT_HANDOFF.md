@@ -1,6 +1,6 @@
-## 2026-12-06 KST — Staged bounded operational review pilot
+## 2026-12-06 KST — Bounded one-title review pilot executed and closed
 
-A pinned CT108 review-pilot package with the separate service, timer, one-title allow-list and start/stop instructions is ready in the owner-only operator handoff. systemd validated both units, and the staged entry recognized the existing completion. An absent ENABLE marker gates execution; the pilot units are not installed and the normal production generation timer remains disabled. Activation is limited to the approved title. Stop the pilot independently and keep its review track unless exact hash-bound withdrawal is requested. A durable production queue and final promotion with an eligible corrected result remain separate steps.
+A pinned CT108 review-pilot package was activated once for its approved private input. systemd ran the service successfully; it recognized the existing durable REVIEW_TRACK_VISIBLE proof and the receipt showed the existing Korean review file was skipped. No subtitle generation, NAS write, or Jellyfin update occurred. The timer was then stopped and disabled, and the ENABLE gate was removed. The pilot unit files remain installed but gated. The production generation timer remains inactive/disabled and the current production release is unchanged. This confirms bounded service launch and idempotent recognition of a completed item; it does not prove recovery of a newly pending item or end-to-end generation. Do not restart the completed queue. A durable review queue and final promotion with an eligible corrected result remain separate steps.
 
 ## 2026-12-06 KST — Scheduled one-title review queue pilot
 
