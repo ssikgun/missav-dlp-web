@@ -1,3 +1,7 @@
+## 2026-12-06 KST — Cache-aware operator review publication
+
+Candidate 5ac41d1 in the private CT108 visibility bundle adds a single-title operator entry. It records the NAS receipt, waits up to 11 minutes for the exact file in Jellyfin's filesystem view, then verifies a selectable external Korean stream with no default or forced flag. A timeout is PENDING_JELLYFIN_VISIBILITY and retains the hash-bound sidecar for a later retry. The installed pilot pair was recognized through this entry without reinstallation or refresh; a missing-path check returned pending. No automatic production activation. Next review final-track promotion and rollback separately.
+
 ## 2026-12-06 KST — Cache-aware optional track pilot succeeded
 
 The media container reads the same NAS library through an rclone mount with a 10-minute directory cache and polling disabled. The new sidecar was absent from the container immediately after NAS creation but later appeared with the expected hash. Only after this readback did the item refresh confirm a selectable external Korean SubRip review track, with both default and forced flags false. The existing canonical path was unchanged. No mount setting or service was changed. The private ledger records the 444-cue artifact and successful pilot. Next wire a bounded mount visibility wait into the operator workflow and exercise final promotion/rollback separately.
