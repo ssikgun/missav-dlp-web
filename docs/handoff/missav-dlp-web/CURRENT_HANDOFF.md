@@ -1,3 +1,7 @@
+## 2026-12-06 KST — Cache-aware optional track pilot succeeded
+
+The media container reads the same NAS library through an rclone mount with a 10-minute directory cache and polling disabled. The new sidecar was absent from the container immediately after NAS creation but later appeared with the expected hash. Only after this readback did the item refresh confirm a selectable external Korean SubRip review track, with both default and forced flags false. The existing canonical path was unchanged. No mount setting or service was changed. The private ledger records the 444-cue artifact and successful pilot. Next wire a bounded mount visibility wait into the operator workflow and exercise final promotion/rollback separately.
+
 ## 2026-12-06 KST — First optional review track pilot
 
 Candidate 82de23f is in the private CT108 track-rollback bundle. NAS creation of a single optional subtitle succeeded. Jellyfin did not recognize the exact external stream after item refresh. Hash-bound rollback removed only the pilot file and its absence was verified. Next inspect actual container mount visibility and scanner behavior before another write; use the existing subtitle pair and private ledger. Wider publication stays pending.
