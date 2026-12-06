@@ -1,3 +1,7 @@
+## 2026-12-06 KST — Staged bounded operational review pilot
+
+A pinned CT108 review-pilot package with the separate service, timer, one-title allow-list and start/stop instructions is ready in the owner-only operator handoff. systemd validated both units, and the staged entry recognized the existing completion. An absent ENABLE marker gates execution; the pilot units are not installed and the normal production generation timer remains disabled. Activation is limited to the approved title. Stop the pilot independently and keep its review track unless exact hash-bound withdrawal is requested. A durable production queue and final promotion with an eligible corrected result remain separate steps.
+
 ## 2026-12-06 KST — Scheduled one-title review queue pilot
 
 Candidate 6808561 in the private CT108 scheduled-pilot bundle adds separate service and timer units for a single approved private title. Transient systemd timers automatically verified an existing review track; the next scheduled tick skipped the completed proof via its durable marker. Earlier private runs proved publication and visibility-pending recovery. This scheduled run reused already visible subtitles and did not start ASR, translation, or the production subtitle timer. Next: review activation and rollback for the operational queue, and use an eligible corrected artifact for final promotion.
