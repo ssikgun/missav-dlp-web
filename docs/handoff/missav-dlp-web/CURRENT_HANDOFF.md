@@ -1,3 +1,7 @@
+## 2026-12-06 KST — Review track to final promotion gate
+
+Candidate 7c29eb5 in the private CT108 final-promotion bundle adds a gate for a hash-approved final completion. Route a missing canonical track to the existing no-overwrite publisher and an already-published final to its existing hash-bound replacement workflow. Keep the optional review track until the correct final hash exists on NAS and the exact stream is verified in Jellyfin. The saved provisional sample is WAITING_FOR_FINAL. No final transition or production automation occurred.
+
 ## 2026-12-06 KST — Cache-aware operator review publication
 
 Candidate 5ac41d1 in the private CT108 visibility bundle adds a single-title operator entry. It records the NAS receipt, waits up to 11 minutes for the exact file in Jellyfin's filesystem view, then verifies a selectable external Korean stream with no default or forced flag. A timeout is PENDING_JELLYFIN_VISIBILITY and retains the hash-bound sidecar for a later retry. The installed pilot pair was recognized through this entry without reinstallation or refresh; a missing-path check returned pending. No automatic production activation. Next review final-track promotion and rollback separately.
