@@ -1,6 +1,6 @@
 # Stage11 subtitle design contract
 
-CONTRACT_VERSION: 2.3.0
+CONTRACT_VERSION: 2.3.1
 PROJECT_CONTRACT_STATUS: APPROVED
 APPLIES_TO: Stage11 subtitle acquisition/generation and its Stage12 publication boundary only
 
@@ -101,3 +101,7 @@ BLOCKED identifies a registered task whose execution is blocked while the
 approved contract remains in force. Any mismatch between the Stage11 active-work
 record and router must fail closed. A Stage11 state applies only to Stage11 and
 does not pause an independent workstream.
+
+### Optional provisional Korean track — approved 2026-12-06
+
+An intact source-bound provisional pair may be offered in a one-title pilot as a separately named, non-default, non-forced Korean review sidecar after timing and coverage checks. Keep the canonical Korean file and final eligibility unchanged. Pin the source and output hashes and prepare rollback before NAS or Jellyfin publication. Require the normal eligibility and replacement checks for a later final subtitle. This is a narrow exception to the private-output publication prohibition for the explicitly selected review track only; production-wide activation is separate.

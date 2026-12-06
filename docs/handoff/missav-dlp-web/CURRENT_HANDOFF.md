@@ -1,3 +1,7 @@
+## 2026-12-06 KST — Optional provisional subtitle track
+
+Approved pilot policy separates optional Korean review-track publication from final eligibility. Candidate a3b5d84 is in the private CT108 operator-handoff review-track bundle. Local preparation and the no-overwrite script passed with a saved 444-cue pair. Existing final subtitles remain separate. Next: a one-title operator entry, exact rollback, and a live Jellyfin track check before wider use. No NAS/Jellyfin writes occurred.
+
 ## 2026-12-06 KST — Private acceptance assessment and operating pilot gate
 
 Acceptance for a limited pilot: paired SRTs must parse, preserve exact cue identity and timing, and show no overlaps. At material uncertainty and ordinary dialogue samples, require understandable flow and no known or unresolved plausible omission, wrong meaning or playback sync problem that affects understanding. Minor uncertainty alone does not block. If material audio or timing evidence is missing, keep the title review-only. Sampling is not a full-title quality guarantee.
