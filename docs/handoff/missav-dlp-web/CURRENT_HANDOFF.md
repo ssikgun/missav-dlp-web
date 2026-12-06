@@ -1,3 +1,7 @@
+## 2026-12-06 KST — First optional review track pilot
+
+Candidate 82de23f is in the private CT108 track-rollback bundle. NAS creation of a single optional subtitle succeeded. Jellyfin did not recognize the exact external stream after item refresh. Hash-bound rollback removed only the pilot file and its absence was verified. Next inspect actual container mount visibility and scanner behavior before another write; use the existing subtitle pair and private ledger. Wider publication stays pending.
+
 ## 2026-12-06 KST — Optional provisional subtitle track
 
 Approved pilot policy separates optional Korean review-track publication from final eligibility. Candidate a3b5d84 is in the private CT108 operator-handoff review-track bundle. Local preparation and the no-overwrite script passed with a saved 444-cue pair. Existing final subtitles remain separate. Next: a one-title operator entry, exact rollback, and a live Jellyfin track check before wider use. No NAS/Jellyfin writes occurred.
