@@ -1,3 +1,7 @@
+## 2026-12-06 KST — Explicit audio dispute handling
+
+Candidate a376112 is available in the CT108 private operator-handoff dispute bundle. Review receives the translation-request marker and must address the actual wording conflict. KEEP on a flagged cue is retained as AMBIGUOUS, preserving the original text and timing. Saved-response replay confirmed this behavior without new inference. Next: agree what material unresolved dialogue blocks everyday use, then prepare a separately authorized pilot for production integration and Stage12; avoid repeating broad isolated trials without an observed defect.
+
 ## 2026-12-06 KST — Live scoped review result
 
 Candidate d1f1d37 is available in the CT108 private operator-handoff review bundle. A single live review accepted the source-linked translation-requested audio evidence and returned KEEP while citing unresolved alignment. It did not address the competing wording. Original subtitle hashes matched. Next: ensure a disputed term is explicitly adjudicated or remains AMBIGUOUS before claiming semantic acceptance.
