@@ -1,3 +1,11 @@
+## 2026-12-06 KST — Private acceptance assessment and operating pilot gate
+
+Acceptance for a limited pilot: paired SRTs must parse, preserve exact cue identity and timing, and show no overlaps. At material uncertainty and ordinary dialogue samples, require understandable flow and no known or unresolved plausible omission, wrong meaning or playback sync problem that affects understanding. Minor uncertainty alone does not block. If material audio or timing evidence is missing, keep the title review-only. Sampling is not a full-title quality guarantee.
+
+The existing private sample remains review-only. It passed paired structure, but one context-critical proper-name conflict remains in its actual Korean SRT, and absolute playback sync was not established from text alone. No title rerun or subtitle modification. See the private NEXT.md for source clues.
+
+Next: prepare a one-title operational integration candidate using the existing queue, worker selection, title hold behavior, and Stage12 eligibility guard. Use a clean or separately validated sample for an actual publication pilot. First document rollback and confirm a provisional result cannot be published. Obtain approval before production activation or external writes; keep the current sample private.
+
 ## 2026-12-06 KST — Explicit audio dispute handling
 
 Candidate a376112 is available in the CT108 private operator-handoff dispute bundle. Review receives the translation-request marker and must address the actual wording conflict. KEEP on a flagged cue is retained as AMBIGUOUS, preserving the original text and timing. Saved-response replay confirmed this behavior without new inference. Next: agree what material unresolved dialogue blocks everyday use, then prepare a separately authorized pilot for production integration and Stage12; avoid repeating broad isolated trials without an observed defect.
