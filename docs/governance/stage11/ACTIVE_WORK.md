@@ -1,5 +1,13 @@
 # Stage11 subtitle workstream — active work
 
+## 2026-12-06 KST — Stage11 operator handoff (S11-MVP001)
+
+**IN_PROGRESS. The candidate produced private paired JA/KO SRTs and demonstrated that a held title does not block the next title. Production activation and semantic-quality acceptance are pending.**
+
+- Pinned candidate commit: `b483ebcb56066626f03ecc2abaf76644c0ef175f`. The operator can retrieve its complete Git history and private sample manifest on CT108 under `operator-handoff/` in the existing Stage11 deployment directory. Open `NEXT.md` there and fetch the `codex-cli-transition` ref from the named Git bundle into an isolated checkout. The canonical branch contains this handoff; the private candidate and its newer contract are awaiting integration review.
+- Implemented in the candidate: Codex CLI inline review, bounded split and resume for review batches, safe VM122 GPU status classification, and source-linked late audio evidence for flagged cues. Isolated automatic queue transition and exact private continuation both produced paired SRTs. The latest saved-evidence check confirmed source binding, target-only projection, and timing-free review JSON. It did not run the model or write subtitle files.
+- Next: follow the private manifest for one retained audio sample. Reuse the baseline, translation and saved audio. Send the scoped review input through the existing Codex CLI review validator with explicit authorization for new inference. Confirm evidence reaches only the target cue, require paired JA/KO repair or an explicit unresolved decision, and compare original cue IDs and timestamps. Preserve the original SRT pair. Stop after this one review and report the result. No Stage12, NAS, Jellyfin, or production change.
+
 ## 2026-12-03 KST - S11-MVP001: unattended single-title V2 result and handoff
 
 **IN_PROGRESS. Single-title review generation passed; no production rollout or semantic-quality sign-off.**
