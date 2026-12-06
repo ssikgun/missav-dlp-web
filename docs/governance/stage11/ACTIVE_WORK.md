@@ -1,3 +1,7 @@
+## 2026-12-06 KST — Scheduled one-title review queue pilot
+
+Candidate 6808561 in the private CT108 scheduled-pilot bundle adds separate service and timer units for a single approved private title. Transient systemd timers automatically verified an existing review track; the next scheduled tick skipped the completed proof via its durable marker. Earlier private runs proved publication and visibility-pending recovery. This scheduled run reused already visible subtitles and did not start ASR, translation, or the production subtitle timer. Next: review activation and rollback for the operational queue, and use an eligible corrected artifact for final promotion.
+
 ## 2026-12-06 KST — Private queue publishes provisional output
 
 Candidate 57667fc in the private CT108 review-queue bundle connects opted-in Stage11 completion to the provisional publish drain. A retained unresolved claim with a successful continuation published an 837-cue optional Korean track, entered Jellyfin visibility pending, and reached visible on the next pass without rewriting the file. The original UNRESOLVED quality state persisted. A previously posted generated claim was also recognized idempotently. No production worker or timer was activated. Next: prepare approved scheduling and prove one eligible final replacement under the existing rollback policy.
