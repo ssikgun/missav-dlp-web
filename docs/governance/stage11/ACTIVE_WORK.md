@@ -1,3 +1,7 @@
+## 2026-12-06 KST — Private queue publishes provisional output
+
+Candidate 57667fc in the private CT108 review-queue bundle connects opted-in Stage11 completion to the provisional publish drain. A retained unresolved claim with a successful continuation published an 837-cue optional Korean track, entered Jellyfin visibility pending, and reached visible on the next pass without rewriting the file. The original UNRESOLVED quality state persisted. A previously posted generated claim was also recognized idempotently. No production worker or timer was activated. Next: prepare approved scheduling and prove one eligible final replacement under the existing rollback policy.
+
 ## 2026-12-06 KST — Review track to final promotion gate
 
 Candidate 7c29eb5 in the private CT108 final-promotion bundle adds a gate for a hash-approved final completion. Route a missing canonical track to the existing no-overwrite publisher and an already-published final to its existing hash-bound replacement workflow. Keep the optional review track until the correct final hash exists on NAS and the exact stream is verified in Jellyfin. The saved provisional sample is WAITING_FOR_FINAL. No final transition or production automation occurred.
