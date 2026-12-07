@@ -15,6 +15,7 @@ STATUS_PATH = Path(
     "/opt/missav-dlp-web/discovery/stage12-runtime/generation-queue-status.json"
 )
 SERVICE_NAME = "teddy-subtitle-v2.service"
+TIMER_NAME = "teddy-subtitle-v2.timer"
 KNOWN_STATUSES = (
     "PENDING",
     "RUNNING",
@@ -27,10 +28,10 @@ KNOWN_STATUSES = (
 )
 
 
-def _service_state():
+def _unit_state(unit_name):
     try:
         result = subprocess.run(
-            ["systemctl", "show", SERVICE_NAME, "--property=ActiveState", "--value"],
+            ["systemctl", "show", unit_name, "--property=ActiveState", "--value"],
             check=False,
             capture_output=True,
             text=True,
@@ -39,6 +40,10 @@ def _service_state():
     except (OSError, subprocess.TimeoutExpired):
         return "unknown"
     return result.stdout.strip() if result.returncode == 0 else "unknown"
+
+
+def _service_state():
+    return _unit_state(SERVICE_NAME)
 
 
 def _safe_title_id(value):
@@ -78,6 +83,10 @@ def _snapshot():
     service_active = service_state in {
         "active", "activating", "reloading", "deactivating",
     }
+    timer_state = _unit_state(TIMER_NAME)
+    timer_active = timer_state in {
+        "active", "activating", "reloading",
+    }
     running = [row for row in rows if row["status"] == "RUNNING"]
     pending = [row for row in rows if row["status"] == "PENDING"]
     latest_generated = next(
@@ -92,7 +101,7 @@ def _snapshot():
             "finishing" if latest_generated else "starting"
         )
     elif pending:
-        status = "waiting"
+        status = "waiting" if timer_active else "unscheduled"
     elif counts["FAILED_RETRYABLE"] or counts["FAILED_TERMINAL"]:
         status = "attention"
     else:
@@ -108,6 +117,8 @@ def _snapshot():
         "status": status,
         "service_active": service_active,
         "service_state": service_state,
+        "timer_active": timer_active,
+        "timer_state": timer_state,
         "counts": counts,
         "current_dvd_id": running[0]["dvd_id"] if running else None,
         "next_dvd_id": pending[0]["dvd_id"] if pending else None,
