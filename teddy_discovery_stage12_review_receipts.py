@@ -236,7 +236,8 @@ def read_review_publication(output: str | Path, *, dvd_id: str,
     if set(payload) != keys:
         raise ReviewReceiptError("Review receipt fields differ from schema")
     body = {key: payload[key] for key in keys if key != "receipt_sha256"}
-    if (payload["schema_version"] != REVIEW_RECEIPT_SCHEMA_VERSION
+    if (type(payload["schema_version"]) is not int
+            or payload["schema_version"] != REVIEW_RECEIPT_SCHEMA_VERSION
             or payload["dvd_id"] != dvd_id or payload["proof_sha256"] != proof_sha256
             or payload["receipt_sha256"] != sha256(_canonical_json(body)).hexdigest()):
         raise ReviewReceiptError("Review receipt identity or digest differs")
@@ -432,13 +433,17 @@ def drain_private_review_queue(root: str | Path, *, approved_titles,
         raise ReviewReceiptError("Review runner does not accept the durable receipt callback")
     database = root / "queue.sqlite3"
     try:
+        root_info = root.stat() if root.exists() else None
+        database_info = database.stat() if database.exists() else None
         if (not root.is_absolute() or root.resolve(strict=True) != root
                 or root.is_symlink() or not root.is_dir()
-                or root.stat().st_mode & 0o077
+                or root_info is None or root_info.st_mode & 0o077
                 or database.is_symlink() or not database.is_file()
-                or database.stat().st_mode & 0o077):
+                or database_info is None or database_info.st_mode & 0o077):
             raise ReviewReceiptError("expected an owner-only private Review queue")
-        if os.name == "posix" and root.stat().st_uid != os.geteuid():
+        if os.name == "posix" and (
+                root_info.st_uid != os.geteuid()
+                or database_info.st_uid != os.geteuid()):
             raise ReviewReceiptError("Review queue owner differs from the runner")
         uri = database.as_uri() + "?mode=ro"
         with sqlite3.connect(uri, uri=True, timeout=5) as connection:
@@ -511,9 +516,15 @@ def review_queue_counts(database: str | Path, root: str | Path = REVIEW_QUEUE_RO
     """Read allowlisted Review counters; never opens SQLite for writing."""
     database, root = Path(database), Path(root)
     counts = dict(pending=0, running=0, visible=0, generated=0, held=0, retired=0)
+    try:
+        root_info = root.stat()
+        database_info = database.stat()
+    except OSError as error:
+        raise ReviewReceiptError("private Review queue paths cannot be inspected") from error
     if (not root.is_absolute() or root.is_symlink() or root.resolve(strict=True) != root
-            or not root.is_dir() or database != root / "queue.sqlite3"
-            or database.is_symlink() or not database.is_file()):
+            or not stat.S_ISDIR(root_info.st_mode) or root_info.st_mode & 0o077
+            or database != root / "queue.sqlite3" or database.is_symlink()
+            or not stat.S_ISREG(database_info.st_mode) or database_info.st_mode & 0o077):
         raise ReviewReceiptError("private Review queue paths are not canonical")
     uri = database.as_uri() + "?mode=ro"
     try:
@@ -571,4 +582,5 @@ __all__ = [
     "review_queue_counts",
     "review_track_state",
 ]
+
 
