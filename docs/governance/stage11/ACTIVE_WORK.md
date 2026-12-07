@@ -1,12 +1,13 @@
-## 2026-12-07 KST — Stage11·Review·Stage12 상태 구분 후보
+## 2026-12-07 KST — Review 게시 영수증 읽기 감사
 
-**결과/범위:** 현황판에서 `Stage11 검토본 생성`, 별도 Review 트랙의 게시/Jellyfin 표시, `Stage12 정본 게시 기록`을 서로 다른 수치로 표시합니다. 코드는 `teddy-subtitle-stage11`의 후보 소스에 반영했으며 CT108, NAS, Jellyfin에는 배포하거나 쓰지 않았습니다.
+**결과/범위:** 기존 다운로더 SSH 설정을 통해 CT108의 Stage11 private review ledger와 정본 코드를 읽기 전용으로 대조했습니다. 이 확인에서는 NAS/Jellyfin 자막 파일, 대기열, 서비스, 코드 파일을 변경하지 않았습니다.
 
-- API가 Stage12 rollout DB의 `PUBLISHED` 기록 수를 `stage12_publication.recorded_published`로 추가 반환합니다. 현황판은 Stage11 `GENERATED`를 “Stage11 검토본 생성”으로 표시하고, Stage12 정본 게시 기록은 별도 카드로 보여 줍니다. Review 트랙의 Jellyfin 표시 집계는 기존 별도 대기열 값을 유지합니다. 이 숫자는 rollout DB 기록이지 현재 NAS 파일을 새로 읽은 결과는 아닙니다.
-- HODV-22112는 보류 상태로 유지했고 재실행하지 않았습니다. SORA-613의 Review sidecar와 정본 자막도 건드리지 않았습니다. ASR, Codex/LLM, 운영 타이머, 게시 동작은 실행하지 않았습니다.
-- `node --check templates/teddy-subtitle-status.js`와 `git diff --check`는 통과했습니다. 두 기존 Python status smoke는 이 Windows 실행 환경에 Python 런타임이 없어 실행하지 못했습니다(`python`은 Store alias, `py` 미설치, WSL 미설치).
-- **남은 공통 작업:** Stage12 정본이 게시되고 Jellyfin에서 확인된 뒤 Review sidecar를 정리하려면 Stage11 리뷰 게시 영수증의 작품·경로·SHA·크기를 정본 교체 절차에 연결해야 합니다. 현재 정본 코드에는 그 연결이 없으므로 Review sidecar를 자동 삭제하지 않습니다. SORA-613은 Stage12 승격 자격이 없어 이 교체 흐름의 시험 대상으로 쓰지 않습니다.
-- **다음 권장:** 리뷰 게시 영수증의 읽기 전용 원천과 source identity 결합 여부를 확인한 뒤, 기존 SHA-bound Stage12 교체에 최소 연결을 추가합니다. 영수증이 정확히 결합되지 않으면 자동 정리는 추가하지 않고, 현재의 별도 Review 표시와 Stage12 정본 기록 구분을 유지합니다.
+- CT108 후보의 review ledger는 per-title plan, publication, result 파일과 proof SHA에 묶인 visible marker를 보관합니다. plan에는 DVD-ID, 원본 상대경로, 원본 크기·mtime, proof SHA, Review 상대경로, 산출물 SHA가 있고 publication에는 게시 상태, 경로, SHA, 바이트 수가 있습니다. 따라서 원본 정체성과 특정 게시 영수증을 교차 확인할 근거가 있습니다.
+- SORA-613에 대해 읽은 ledger 두 건은 동일 proof, source fingerprint, Review 경로, 산출물 SHA·크기(36,256바이트)에 일치했습니다. 한 건은 실제 최초 생성 영수증 PUBLISHED, 다른 건은 동일 파일 재시도의 SKIPPED_EXISTING_KO입니다. 뒤의 시도는 Jellyfin visibility 대기 상태였지만 앞선 visible marker는 유지됐습니다. 실제 NAS 파일의 현재 존재 여부나 이번 turn의 재생 상태는 조회하지 않았습니다. HODV-22112는 계속 보류이며 접근하지 않았습니다.
+- CT108 후보에는 최종 정본 확인 후 Review 파일을 제거하는 retire_review_after_final 함수가 있지만, 후보 코드 검색에서 호출부는 없었습니다. 이 함수는 최초 PUBLISHED 영수증, 정확한 Review 경로·SHA·크기, 최종 정본의 정확한 SHA·원본 fingerprint, Jellyfin 가시성을 요구합니다. 정본 GitHub 브랜치에는 해당 Review 모듈/연결이 없습니다.
+- **새로 확인된 상태 위험:** 현 exporter는 proof-bound REVIEW_TRACK_VISIBLE marker만 집계하고 파일 제거 상태를 기록하지 않습니다. final 후 sidecar만 제거하면 현황판에 Review가 계속 visible로 남습니다. 안전한 통합에는 최초 PUBLISHED 영수증을 유일하게 고르고, receipt가 누락·중복·불일치하면 중지하며, 정본/Jellyfin 확인 뒤 RETIRED를 기록해 visible 집계를 갱신하는 흐름이 함께 필요합니다.
+- 이 turn은 source audit까지만 했습니다. 코드·테스트·운영 변경, 모델/ASR 호출, 파일 제거는 하지 않았습니다. SORA-613은 Stage12 승격 부적격이므로 실제 정본 교체 시험에 쓰지 않습니다.
+- **다음 권장:** 기존 SHA-bound Stage12 교체와 결합할 generic receipt reader + retired 상태 기록을 정본 코드 후보에 구현하고, 기존 replacement/status smoke에 최소한의 fixture만 보강합니다. 실제 NAS/Jellyfin sidecar 정리는 별도 실행 승인과 Stage12-eligible final이 생기기 전까지 하지 않습니다.
 
 ---
 
@@ -18,7 +19,7 @@
 - 저장된 proof는 불확실성 155건을 남기고 `stage12_publish_eligible=false`를 기록합니다. 따라서 정본 `.ja.srt` / `.ko.srt`는 설치하지 않았습니다. HODV-22112도 계속 보류이며 재실행하지 않았습니다.
 - 승인된 리뷰 경로에는 `SORA-613.Review.ko.srt`만 설치했습니다(36,256바이트, SHA-256 `a2754c2a1eadf6d5282039114c3e3913dba76495e5d447a44c6f41c0974cbf9c`). 후속 exact-item PlaybackInfo 확인은 `external_visible=true`, `subtitle_language=kor`, `subtitle_codec=subrip`, `refresh_required=false`, `refresh_method=NONE_ALREADY_VISIBLE`를 반환했습니다. 따라서 Jellyfin 새로고침 요청은 필요하지 않았고 보내지 않았습니다. 리뷰 sidecar는 정본 게시가 아닙니다.
 - **다운로더 현황판 정정:** 처음에는 Stage12 정본 rollout DB만 조회해 SORA-613이 없다고 잘못 판단했습니다. 실제 Stage11 exporter의 최신 `generation-queue-status.json`은 2026-12-07 18:27 KST 갱신, `status=idle`, `timer_active=true`, `GENERATED=6`, `UNRESOLVED=1`, `latest_generated_dvd_id=SORA-613`입니다. 리뷰 현황은 `visible=6`, `generated=1`, `pending=0`, `running=0`, `held=0`입니다. 따라서 기존 현황판이 이번 생성과 리뷰 인식을 반영하고 있습니다. 별도 Stage12 정본 게시 DB에 SORA-613이 없는 것은 아직 정본 게시되지 않은 상태와 일치합니다. 브라우저 화면은 로그인 요구 때문에 직접 확인하지 않았으며 인증 정보 입력은 하지 않았습니다.
-- **다음 권장 작업:** SORA-613의 리뷰 sidecar를 실제 재생으로 확인한 뒤, 사용자가 승인한 “보류작도 provisional 자막이 있으면 우선 공개하고 수정본으로 교체” 원칙을 공통 Stage11→Stage12 상태·교체 규칙에 연결합니다. 현재 결과는 그 규칙으로 정본 게시되지 않았으므로, 임의로 `.ko.srt`를 덮어쓰지 않습니다. 그 다음 다른 작품을 추가하기 전에 이 상태 구분이 현황판에 정확히 유지되는지 확인합니다. 이 한 편만으로 다작품 무인 운영 완료를 판정하지 않습니다.
+- **재생 확인 한계:** 저장된 PlaybackInfo는 sidecar가 Jellyfin 외부 자막으로 표시되는 것만 확인했습니다. 영상 재생 중 대사 내용·싱크를 직접 눈으로 확인한 것은 아닙니다. Review sidecar는 정본 자막이 아니며 임의로 `.ko.srt`를 덮어쓰지 않습니다.
 
 ---
 
