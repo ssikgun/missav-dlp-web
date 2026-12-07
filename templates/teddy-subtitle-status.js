@@ -6,6 +6,7 @@
         starting: '🔄 자동 진입 중',
         finishing: '⏳ 생성 후처리 중',
         waiting: '⏳ 자동 실행 대기',
+        unscheduled: '⏸ 자동 실행 예약 없음',
         idle: '✅ 진행 작업 없음',
         attention: '⚠️ 확인 필요',
         stale: '⚠️ 상태 갱신 지연',
@@ -47,7 +48,9 @@
         );
         const badgeStatus = status === 'waiting'
             ? 'idle'
-            : (status === 'starting' || status === 'finishing' ? 'running' : status);
+            : (status === 'unscheduled'
+                ? 'attention'
+                : (status === 'starting' || status === 'finishing' ? 'running' : status));
         badge.className = 'subtitle-status-badge ' + badgeStatus;
         badge.textContent = STATUS_LABELS[status] || STATUS_LABELS.unavailable;
 
@@ -71,6 +74,11 @@
             current.textContent = generation.next_dvd_id
                 ? '자동 시작 대기: ' + generation.next_dvd_id
                 : '생성 대기열을 확인하고 있습니다.';
+        } else if (status === 'unscheduled') {
+            current.textContent = generation.next_dvd_id
+                ? '대기 중: ' + generation.next_dvd_id
+                    + ' · 자동 실행 타이머가 꺼져 있어 시작 예약이 없습니다.'
+                : '자동 실행 타이머가 꺼져 있어 대기 작업이 시작되지 않습니다.';
         } else if (status === 'stale') {
             current.textContent = generation.current_dvd_id
                 ? generation.current_dvd_id
@@ -102,6 +110,10 @@
             + formatTime(generation && generation.updated_at)
             + ' · 마지막 대기열 변경: '
             + formatTime(generation && generation.last_activity_at);
+        if (generation) {
+            footText += ' · Stage11 자동 실행 타이머: '
+                + (generation.timer_active ? '활성' : '비활성 (' + generation.timer_state + ')');
+        }
         if (review) {
             footText += ' · 검토본 게시/표시(별도 단계): Jellyfin 표시 '
                 + number(review.visible)
