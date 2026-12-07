@@ -2,12 +2,15 @@
     'use strict';
 
     const STATUS_LABELS = {
-        running: '⚙️ 작업 중',
-        idle: '⏸️ 대기',
+        running: '⚙️ 자막 생성 중',
+        starting: '🔄 자동 진입 중',
+        finishing: '⏳ 생성 후처리 중',
+        waiting: '⏳ 자동 실행 대기',
+        idle: '✅ 진행 작업 없음',
         attention: '⚠️ 확인 필요',
-        stale: '⚠️ 실행 상태 확인 필요',
+        stale: '⚠️ 상태 갱신 지연',
         error: '❗ 오류',
-        unavailable: '⚠️ 조회 실패'
+        unavailable: '⚠️ 생성 상태 조회 실패'
     };
 
     function byId(id) {
@@ -21,10 +24,8 @@
 
     function formatTime(value) {
         if (!value) return '기록 없음';
-
         const date = new Date(value);
         if (Number.isNaN(date.getTime())) return String(value);
-
         return date.toLocaleString('ko-KR', {
             month: '2-digit',
             day: '2-digit',
@@ -38,89 +39,91 @@
         const badge = byId('subtitle-status-badge');
         const current = byId('subtitle-status-current');
         const foot = byId('subtitle-status-foot');
-
         if (!badge || !current || !foot) return;
 
-        const status = String(data.status || 'unavailable');
+        const generation = data.generation_queue || null;
+        const status = String(
+            generation ? generation.status : (data.status || 'unavailable')
+        );
+        const badgeStatus = status === 'waiting'
+            ? 'idle'
+            : (status === 'starting' || status === 'finishing' ? 'running' : status);
+        badge.className = 'subtitle-status-badge ' + badgeStatus;
+        badge.textContent = STATUS_LABELS[status] || STATUS_LABELS.unavailable;
 
-        badge.className = 'subtitle-status-badge ' + status;
-        badge.textContent =
-            STATUS_LABELS[status] || STATUS_LABELS.unavailable;
-
-        if (status === 'unavailable') {
+        if (!generation) {
             current.textContent =
-                data.message || '자막 처리 상태를 불러올 수 없습니다.';
+                data.message || '실시간 Stage11 생성 상태를 확인할 수 없습니다.';
+        } else if (status === 'running') {
+            current.textContent = generation.current_dvd_id
+                ? '현재 생성 중: ' + generation.current_dvd_id
+                : '자동 생성 작업을 시작하고 있습니다.';
+        } else if (status === 'starting') {
+            current.textContent = generation.next_dvd_id
+                ? '자동 실행 진입 중: ' + generation.next_dvd_id
+                : '대기열에서 다음 작품을 선택하고 있습니다.';
+        } else if (status === 'finishing') {
+            current.textContent = generation.latest_generated_dvd_id
+                ? generation.latest_generated_dvd_id
+                    + ' 검토용 JA/KO SRT 생성 완료 · 게시/표시 후처리 중'
+                : '자막 생성 후처리 중입니다.';
+        } else if (status === 'waiting') {
+            current.textContent = generation.next_dvd_id
+                ? '자동 시작 대기: ' + generation.next_dvd_id
+                : '생성 대기열을 확인하고 있습니다.';
+        } else if (status === 'stale') {
+            current.textContent = generation.current_dvd_id
+                ? generation.current_dvd_id
+                    + ' 실행 기록은 있으나 최신 실행 상태를 확인할 수 없습니다.'
+                : '상태 갱신이 지연되어 실행 여부를 확인할 수 없습니다.';
+        } else if (status === 'attention') {
+            current.textContent = '생성 대기열에 확인이 필요한 실패 항목이 있습니다.';
         } else {
-            const dvd = data.current_dvd_id || '없음';
-            const progress = data.progress || {};
-            let detail = '현재 작품: ' + dvd;
-
-            if (
-                Number.isInteger(progress.part_index)
-                && Number.isInteger(progress.part_count)
-                && progress.part_count > 0
-            ) {
-                detail +=
-                    ' · Part '
-                    + progress.part_index
-                    + '/'
-                    + progress.part_count;
-            } else if (progress.stage) {
-                detail += ' · ' + progress.stage;
-            }
-
-            current.textContent = detail;
+            current.textContent = generation.latest_generated_dvd_id
+                ? '현재 실행 중인 작품 없음 · 최근 검토본 생성: '
+                    + generation.latest_generated_dvd_id
+                : '현재 실행 중인 작품이 없습니다.';
         }
 
-        const counts = data.counts || {};
-
-        byId('subtitle-count-published').textContent =
-            number(counts.PUBLISHED);
-        byId('subtitle-count-pending').textContent =
-            number(counts.PENDING);
-        byId('subtitle-count-retryable').textContent =
-            number(counts.FAILED_RETRYABLE);
-        byId('subtitle-count-terminal').textContent =
-            number(counts.FAILED_TERMINAL);
-        byId('subtitle-count-unresolved').textContent =
-            number(counts.UNRESOLVED);
-
-        let heartbeatText = '';
-
-        if (data.heartbeat && data.heartbeat.fresh) {
-            heartbeatText = ' · heartbeat 정상';
-        } else if (
-            data.heartbeat
-            && data.heartbeat.present
-            && !data.heartbeat.fresh
-        ) {
-            heartbeatText = ' · heartbeat 오래됨';
-        }
+        const counts = generation ? (generation.counts || {}) : {};
+        const failed = Object.keys(counts).reduce(function (sum, key) {
+            return key.indexOf('FAILED') === 0
+                ? sum + number(counts[key])
+                : sum;
+        }, 0);
+        byId('subtitle-count-published').textContent = number(counts.GENERATED);
+        byId('subtitle-count-pending').textContent = number(counts.PENDING);
+        byId('subtitle-count-retryable').textContent = number(counts.RUNNING);
+        byId('subtitle-count-terminal').textContent = failed;
+        byId('subtitle-count-unresolved').textContent = number(counts.UNRESOLVED);
 
         const review = data.review_queue;
+        let footText = '생성 상태 갱신: '
+            + formatTime(generation && generation.updated_at)
+            + ' · 마지막 대기열 변경: '
+            + formatTime(generation && generation.last_activity_at);
         if (review) {
-            heartbeatText += ' · 검토본 표시 ' + number(review.visible)
-                + ' · 표시 미확인 ' + number(review.generated)
-                + ' · 처리 중 ' + number(review.running)
-                + ' · 대기 ' + number(review.pending)
-                + ' · 보류 ' + number(review.held);
+            footText += ' · 검토본 게시/표시(별도 단계): Jellyfin 표시 '
+                + number(review.visible)
+                + ' · 생성 후 표시 대기 '
+                + number(review.generated)
+                + ' · 게시 처리 중 '
+                + number(review.running)
+                + ' · 게시 대기 '
+                + number(review.pending)
+                + ' · 보류 '
+                + number(review.held);
+        } else {
+            footText += ' · 검토본 게시/표시 상태 조회 불가';
         }
-
-        foot.textContent =
-            '마지막 활동: '
-            + formatTime(data.last_activity_at)
-            + heartbeatText;
+        foot.textContent = footText;
     }
 
     async function loadSubtitleStatus() {
-        const response = await fetch(
-            '/api/subtitles/status',
-            { cache: 'no-store' }
-        );
-
+        let response;
         let data;
-
         try {
+            response = await fetch('/api/subtitles/status', { cache: 'no-store' });
             data = await response.json();
         } catch (error) {
             data = {
@@ -128,16 +131,11 @@
                 message: '상태 응답을 읽을 수 없습니다.'
             };
         }
-
-        if (!response.ok && !data.status) {
-            data.status = 'unavailable';
-        }
-
+        if (!response.ok && !data.status) data.status = 'unavailable';
         render(data);
     }
 
     window.loadSubtitleStatus = loadSubtitleStatus;
-
     document.addEventListener('DOMContentLoaded', function () {
         function isStatusViewActive() {
             const page = byId('page-library');
@@ -147,9 +145,7 @@
                 && panel && !panel.hidden
             );
         }
-
         document.addEventListener('subtitle-status-activate', loadSubtitleStatus);
-
         setInterval(function () {
             if (isStatusViewActive()) loadSubtitleStatus();
         }, 10000);
