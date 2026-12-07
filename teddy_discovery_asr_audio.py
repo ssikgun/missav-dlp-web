@@ -349,6 +349,166 @@ def _timestamp_tolerance(
     )
 
 
+def _is_bounded_terminal_invalid_packet(packet: object, audio_stream: object) -> bool:
+    """Allow only one bad packet that exactly occupies one final codec frame."""
+
+    try:
+        packet_pts = packet.pts
+        packet_duration = packet.duration
+        packet_time_base = packet.time_base or audio_stream.time_base
+        stream_time_base = audio_stream.time_base
+        stream_duration = audio_stream.duration
+        stream_start = audio_stream.start_time
+        codec_context = audio_stream.codec_context
+        frame_size = codec_context.frame_size
+        sample_rate = codec_context.sample_rate
+    except (AttributeError, TypeError, ValueError):
+        return False
+
+    if (
+        type(packet_pts) is not int
+        or type(packet_duration) is not int
+        or packet_duration <= 0
+        or type(stream_duration) is not int
+        or stream_duration <= 0
+        or (stream_start is not None and type(stream_start) is not int)
+        or type(frame_size) is not int
+        or frame_size <= 0
+        or type(sample_rate) is not int
+        or sample_rate <= 0
+        or packet_time_base is None
+        or stream_time_base is None
+    ):
+        return False
+
+    try:
+        packet_time_base = Fraction(packet_time_base)
+        stream_time_base = Fraction(stream_time_base)
+        if packet_time_base <= 0 or stream_time_base <= 0:
+            return False
+
+        packet_span = Fraction(packet_duration) * packet_time_base
+        packet_end = Fraction(packet_pts + packet_duration) * packet_time_base
+        stream_end = Fraction(
+            (stream_start or 0) + stream_duration
+        ) * stream_time_base
+        one_codec_frame = Fraction(frame_size, sample_rate)
+        return (
+            packet_span > 0
+            and packet_span <= one_codec_frame
+            and packet_end == stream_end
+        )
+    except (TypeError, ValueError, ZeroDivisionError, OverflowError):
+        return False
+
+
+def _decode_packet_frames(packet: object) -> tuple[object, ...]:
+    """Decode one bounded audio packet and materialize only its frames."""
+
+    decoded = packet.decode()
+    return () if decoded is None else tuple(decoded)
+
+
+def _decode_terminal_audio_packet(
+    packet: object,
+    audio_stream: object,
+    av_module: object,
+) -> tuple[object, ...]:
+    try:
+        return _decode_packet_frames(packet)
+    except Exception as error:
+        error_module = getattr(av_module, "error", None)
+        invalid_data_error = getattr(
+            error_module,
+            "InvalidDataError",
+            None,
+        )
+        if (
+            not isinstance(invalid_data_error, type)
+            or not isinstance(error, invalid_data_error)
+            or not _is_bounded_terminal_invalid_packet(
+                packet,
+                audio_stream,
+            )
+        ):
+            raise
+
+        _LOGGER.warning(
+            "ASR audio terminal invalid packet skipped codec=%s pts=%s duration=%s time_base=%s",
+            getattr(getattr(audio_stream, "codec_context", None), "name", "unknown"),
+            getattr(packet, "pts", None),
+            getattr(packet, "duration", None),
+            getattr(packet, "time_base", None),
+        )
+        return ()
+
+
+def _iter_audio_stream_frames(
+    container: object,
+    audio_stream: object,
+    av_module: object,
+):
+    """Decode in packet order; tolerate only one bounded invalid terminal packet."""
+
+    try:
+        packets = iter(container.demux(audio_stream))
+    except Exception as error:
+        raise ASRAudioError(
+            "PyAV audio packet demux could not start"
+        ) from error
+
+    pending_packet = None
+    while True:
+        try:
+            packet = next(packets)
+        except StopIteration:
+            if pending_packet is not None:
+                yield from _decode_terminal_audio_packet(
+                    pending_packet,
+                    audio_stream,
+                    av_module,
+                )
+            return
+        except Exception as error:
+            raise ASRAudioError(
+                "PyAV audio packet demux failed"
+            ) from error
+
+        packet_size = getattr(packet, "size", None)
+        if type(packet_size) is not int or packet_size < 0:
+            raise ASRAudioValidationError(
+                "PyAV audio packet size is invalid"
+            )
+
+        if packet_size == 0:
+            trailing_packets = [packet]
+            for trailing_packet in packets:
+                trailing_size = getattr(trailing_packet, "size", None)
+                if type(trailing_size) is not int or trailing_size < 0:
+                    raise ASRAudioValidationError(
+                        "PyAV trailing audio packet size is invalid"
+                    )
+                if trailing_size != 0:
+                    raise ASRAudioError(
+                        "audio payload followed a decoder flush packet"
+                    )
+                trailing_packets.append(trailing_packet)
+
+            if pending_packet is not None:
+                yield from _decode_terminal_audio_packet(
+                    pending_packet,
+                    audio_stream,
+                    av_module,
+                )
+            for trailing_packet in trailing_packets:
+                yield from _decode_packet_frames(trailing_packet)
+            return
+
+        if pending_packet is not None:
+            yield from _decode_packet_frames(pending_packet)
+        pending_packet = packet
+
+
 def _iter_decoded_frames(decoded_frames: object):
     """Convert lazy PyAV demux/decode failures to the audio error boundary."""
 
@@ -765,7 +925,11 @@ def _iter_audio_chunks(
         resampler_flushed = False
 
         try:
-            decoded_frames = container.decode(audio_stream)
+            decoded_frames = _iter_audio_stream_frames(
+                container,
+                audio_stream,
+                av_module,
+            )
         except (ASRAudioValidationError, ASRAudioLimitError):
             raise
         except ASRAudioError:
