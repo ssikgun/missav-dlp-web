@@ -1,3 +1,12 @@
+## 2026-12-07 KST — next one-title admission blocked by dialogue evidence
+
+**No title was admitted and no ASR/translation was started. HODV-22112 remains untouched and held.**
+
+- Read-only review covered 258 unregistered, current Discovery candidates. The earlier exact NAS-path check found the video present for all 258. In the current subtitle scan, 152 candidates already had Korean subtitles and are excluded by the existing queue contract; the other 104 had no Korean subtitle, but none had a readable subtitle in another language with usable cues. No cached ASR baseline was found. Two subtitle inventories were malformed/unresolved.
+- The live Stage11 queue remains GENERATED=4, UNRESOLVED=1, with PENDING=0 and RUNNING=0. The existing generation timer is active and its service is inactive.
+- The user's candidate-selection rule requires dialogue-volume evidence from an existing subtitle or ASR record. No eligible title meets that evidence gate. Do not infer dialogue amount from file size or descriptions, and do not admit a title by guess.
+- Next: ask the user to choose one ID from the current NAS titles without a Korean subtitle, or explicitly approve a different selection basis. Keep the one-title admission limit and existing Codex CLI route. No NAS/Jellyfin writes or operating setting changes.
+
 ## 2026-12-07 KST — saved uncertainty review for IPZZ-687
 
 **No subtitle or pipeline changes were made. This review used only the saved uncertainty manifest, proof, and adjacent JA/KO SRT cues; it made no new ASR or model calls.**
