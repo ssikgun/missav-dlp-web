@@ -1,0 +1,15 @@
+[Unit]
+Description=Export minimal Stage11 generation queue status for the Downloader dashboard
+After=local-fs.target
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+UMask=0022
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/opt/missav-dlp-web/discovery/stage12-runtime
+ExecStart=/opt/stage11-stt-venv/bin/python -B /usr/local/libexec/stage11_generation_status_export.py
