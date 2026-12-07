@@ -163,3 +163,12 @@ unverifiable API response stops that worker. Model names do not affect eligibili
 5. If preparation fails, restore the saved JSON atomically so it again points
    to the old VM122 checkout and SHA. Keep the existing CT108 release
    `29b8be26a10e3e5dbab7802f09995ab108a40a6f` and both VM122 checkouts.
+
+## Downloader subtitle status feed
+
+The dashboard receives a minimal Stage11 generation snapshot through the existing read-only `stage12-runtime` bind mount. Keep the private queue database and subtitle artifacts on the host; do not mount them into the web container.
+
+- `stage11_generation_status_export.py` opens the queue database read-only, enables SQLite query-only mode, and exports only allowlisted queue counts, sanitized title IDs, timestamps, and the subtitle service state. It writes the JSON snapshot atomically.
+- Install the exporter at `/usr/local/libexec/stage11_generation_status_export.py`, install the accompanying `teddy-subtitle-v2-status.service` and `.timer` under `/etc/systemd/system`, run `systemctl daemon-reload`, start the one-shot service once, then enable the status timer. The status timer refreshes every 45 seconds; the dashboard polls its API every 10 seconds.
+- The status API keeps `generation_queue` separate from `review_queue`. The first counts Stage11 generation work; the second counts optional review-track posting and Jellyfin visibility. A generated review pair is not a semantic-quality pass or final/Stage12 eligibility.
+- The generation timer and queue policy are not part of this dashboard feed. A `waiting` state means generation work is queued for the existing Stage11 timer; do not infer that a title is currently running.
