@@ -783,17 +783,17 @@
             <section id="file-management-view-subtitle-status" class="file-management-view" data-file-management-panel="subtitle-status" hidden>
                 <h2>보유 작품 상태</h2>
                 <div id="libraryDbStatus" class="library-db-status" aria-live="polite">보유 현황을 확인하고 있습니다.</div>
-                <p class="subtitle-status-context">아래 수치는 Stage12 자막 생성 작업 기록으로, 위의 NAS 보유 작품 현황과 별도로 집계됩니다.</p>
+                <p class="subtitle-status-context">Stage11 생성 대기열과 검토본 게시·Jellyfin 표시 대기열을 구분해 보여 줍니다. 검토본 생성은 게시 완료를 뜻하지 않습니다.</p>
                 <section class="subtitle-status-panel" id="subtitle-status-panel" aria-live="polite">
                     <div class="subtitle-status-head">
-                        <h2 class="subtitle-status-title">Stage12 자막 생성 작업</h2>
+                        <h2 class="subtitle-status-title">Stage11 자막 생성 대기열</h2>
                         <span class="subtitle-status-badge" id="subtitle-status-badge">확인 중</span>
                     </div>
                     <div class="subtitle-status-current" id="subtitle-status-current">상태를 확인하고 있습니다.</div>
                     <div class="subtitle-status-grid">
-                        <div class="subtitle-status-metric"><strong id="subtitle-count-published">-</strong><span>완료</span></div>
-                        <div class="subtitle-status-metric"><strong id="subtitle-count-pending">-</strong><span>남음</span></div>
-                        <div class="subtitle-status-metric"><strong id="subtitle-count-retryable">-</strong><span>재시도</span></div>
+                        <div class="subtitle-status-metric"><strong id="subtitle-count-published">-</strong><span>비공개 검토본 생성</span></div>
+                        <div class="subtitle-status-metric"><strong id="subtitle-count-pending">-</strong><span>생성 대기</span></div>
+                        <div class="subtitle-status-metric"><strong id="subtitle-count-retryable">-</strong><span>생성 중</span></div>
                         <div class="subtitle-status-metric"><strong id="subtitle-count-terminal">-</strong><span>실패</span></div>
                         <div class="subtitle-status-metric"><strong id="subtitle-count-unresolved">-</strong><span>보류</span></div>
                     </div>
@@ -2067,6 +2067,6 @@ missav01.com</textarea>
     </script>
     <script src="/static/teddy-discovery.js"></script>
     <script src="/static/teddy-library.js"></script>
-    <script src="/static/teddy-subtitle-status.js"></script>
+    <script src="/static/teddy-subtitle-status.js?v=20261207"></script>
 <script src="/static/teddy-browser.js"></script><script src="/static/teddy-reliability.js"></script><script src="/static/teddy-theme.js"></script><script src="/static/teddy-network.js"></script><script src="/static/teddy-logs.js"></script><script src="/static/teddy-routing.js"></script><script src="/static/teddy-proxy.js"></script><script src="/static/teddy-hls-benchmark.js"></script></body>
 </html>
