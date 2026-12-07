@@ -123,6 +123,8 @@
         if (review) {
             footText += ' · 검토본 게시/표시(별도 단계): Jellyfin 표시 '
                 + number(review.visible)
+                + ' · 정본 게시 후 정리 '
+                + number(review.retired)
                 + ' · 생성 후 표시 대기 '
                 + number(review.generated)
                 + ' · 게시 처리 중 '
@@ -169,3 +171,4 @@
         }, 10000);
     });
 })();
+

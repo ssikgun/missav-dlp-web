@@ -110,10 +110,15 @@ def load_review_queue_summary(path):
     """Read the public counters without exposing private queue paths."""
     try:
         payload = json.loads(Path(path).read_text(encoding="utf-8"))
+        if type(payload) is not dict or payload.get("status") == "unavailable":
+            return None
         keys = ("pending", "running", "visible", "generated", "held")
         if any(type(payload[key]) is not int or payload[key] < 0 for key in keys):
             return None
-        return {key: payload[key] for key in keys}
+        retired = payload.get("retired", 0)
+        if type(retired) is not int or retired < 0:
+            return None
+        return {**{key: payload[key] for key in keys}, "retired": retired}
     except (OSError, ValueError, KeyError, TypeError):
         return None
 
@@ -380,3 +385,4 @@ def install_routes(app, jsonify):
         "[Teddy] subtitle status API enabled",
         flush=True,
     )
+

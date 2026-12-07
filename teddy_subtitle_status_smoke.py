@@ -56,6 +56,7 @@ def main():
         root = Path(raw)
         db = root / "state.sqlite3"
         heartbeat = root / "runtime.json"
+        review_status = root / "review-queue-status.json"
 
         write_db(
             db,
@@ -64,6 +65,13 @@ def main():
                 ("BBB-001", "PENDING"),
                 ("CCC-001", "UNRESOLVED"),
             ),
+        )
+        review_status.write_text(
+            json.dumps({
+                "pending": 1, "running": 0, "visible": 2,
+                "generated": 1, "held": 0, "retired": 3,
+            }),
+            encoding="utf-8",
         )
 
         idle = build_status_snapshot(
@@ -75,9 +83,24 @@ def main():
         assert idle["status"] == "idle"
         assert idle["completed"] == 1
         assert idle["stage12_publication"]["recorded_published"] == 1
+        assert idle["review_queue"]["retired"] == 3
         assert idle["remaining"] == 1
         assert idle["unresolved"] == 1
         assert idle["heartbeat"]["present"] is False
+
+        review_status.write_text(
+            json.dumps({
+                "pending": 0, "running": 0, "visible": 0,
+                "generated": 0, "held": 0,
+            }),
+            encoding="utf-8",
+        )
+        legacy_review = build_status_snapshot(
+            state_path=db,
+            heartbeat_path=heartbeat,
+            now_epoch=1000,
+        )
+        assert legacy_review["review_queue"]["retired"] == 0
 
         heartbeat.write_text(
             json.dumps({
@@ -142,3 +165,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

@@ -71,6 +71,8 @@ def main():
     )
     require("stage12_publication" in script and "recorded_published" in script,
             "STAGE12_PUBLICATION_STATUS")
+    require("review.retired" in script,
+            "REVIEW_RETIRED_STATUS")
     require(
         "setInterval" in script,
         "STATUS_UI_POLL",
@@ -142,3 +144,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

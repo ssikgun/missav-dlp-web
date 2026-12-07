@@ -1,3 +1,17 @@
+## 2026-12-07 KST — Review receipt index 및 상태 코드 후보
+
+**정본 코드 후보:** proof별 불변 Review receipt와 `RETIRED` 상태 판정·상태 내보내기 경로를 추가했습니다.
+
+- `teddy_discovery_stage12_review_receipts.py`는 DVD-ID, proof SHA, 원본 상대경로·크기·mtime, Review 경로·SHA·크기, publisher 상태를 하나의 digest-bound receipt로 고정합니다. 최초 `PUBLISHED`만 retirement eligible입니다. 처음부터 `SKIPPED_EXISTING_KO`였던 파일은 생성 소유권이 없으므로 삭제 대상이 되지 않습니다. 충돌 receipt는 덮어쓰지 않습니다.
+- 같은 모듈의 queue drain helper는 SQLite `mode=ro`를 사용하고, proof 상태를 `RETIRED` → `VISIBLE` → 게시 필요 순으로 판정합니다. 게시 runner가 `record_publication` callback을 지원하지 않으면 실행 전 차단합니다. `RETIRED` marker는 후속 정확한 파일 제거가 완료된 뒤에만 기록하도록 API 계약을 분리했습니다.
+- `teddy_discovery_stage11_review_status.py`는 기존 private queue에서 allowlist 카운터만 읽어 `retired`를 포함한 summary를 기록합니다. 상태 API는 예전 summary에서 빠진 `retired`를 0으로 처리하고, 현황판 footer에 정리 완료 수를 표시합니다. 기존 status timer에 exporter를 추가하는 unit/설치 지침을 갱신했습니다.
+- **아직 연결되지 않은 런타임 경계:** CT108 private candidate의 `run_one_review_track`와 `drain_private_review_queue`는 여전히 Git 정본 밖에 있고, 기존 runner는 새 receipt callback을 받지 않습니다. 현 CT108 status service도 generation summary만 실행합니다. 따라서 이번 변경은 정본 코드 후보이며 현재 CT108 대기열·현황판에는 아직 적용되지 않았습니다. Stage12 신규 게시/교체 retirement hook과 NAS Review 파일 제거도 아직 연결하거나 실행하지 않았습니다.
+- 기존 status smoke에 `retired`/구형 summary 호환 확인을 보탰고 UI smoke가 새 필드를 확인하도록 했습니다. Windows 환경에는 실제 Python 런타임이 없고 `python.exe`는 WindowsApps alias라 Python smokes는 실행하지 않았습니다. `node --check`와 `git diff --check`는 통과했습니다.
+
+**다음:** private queue runner를 정본 callback 계약에 연결하고, 기존 visible proof는 receipt 없는 레거시로 계속 보존합니다. 그 뒤 Stage12 신규 게시와 SHA-bound 교체에 같은 exact-hash/no-follow retirement를 연결합니다. 운영 배포·NAS/Jellyfin 변경·ASR/LLM 호출은 별도 단계입니다. HODV-22112는 보류 유지, SORA-613은 재실행하지 않았습니다.
+
+---
+
 ## 2026-12-07 KST — Review retirement 선행 조건 정정
 
 **결론:** Stage12 게시 뒤 Review sidecar를 정리하는 훅은 아직 연결하지 않습니다. 읽기 전용으로 확인한 CT108 후보 구현에서는 Review 게시 영수증(`plan.json`, `publication.json`, `result.json`)이 임시 작업 디렉터리에 남지만, durable queue row나 `REVIEW_TRACK_VISIBLE` marker가 그 영수증 위치를 가리키지 않습니다. marker는 DVD-ID·proof SHA·visible 상태만 담습니다. Stage12 쪽에서 임시 디렉터리를 추측 검색해 `PUBLISHED`를 고르면 중복·오래된·분리된 영수증을 안전하게 구분할 정본 계약이 없습니다.

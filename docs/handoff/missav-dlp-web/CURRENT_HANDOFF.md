@@ -1,3 +1,13 @@
+## 2026-12-07 KST — Review receipt/index 코드 후보 인계
+
+정본 후보에 proof-bound receipt index, RETIRED 우선 queue 판정 helper, read-only `retired` 카운터 exporter, 구형 dashboard summary 호환을 추가했습니다. 최초 `PUBLISHED`만 retirement eligible이고 `SKIPPED_EXISTING_KO`만 있는 파일은 자동 제거할 수 없습니다.
+
+아직 런타임 변경은 없습니다. CT108 private `run_one_review_track`/queue drain은 Git 정본 밖에 있고 receipt callback을 받지 않으며, 설치된 status service도 generation exporter만 실행합니다. 이번 변경은 source candidate입니다. NAS/Jellyfin, 서비스, HODV-22112, SORA-613은 건드리지 않았습니다. 기존 Python status smokes는 Windows Python 런타임 부재로 실행하지 못했고 Node 구문 검사 및 `git diff --check`는 통과했습니다.
+
+다음은 private runner를 callback 계약으로 정본화한 뒤 Stage12 신규 게시·교체 완료에 공통 retirement를 연결하는 것입니다. 세부 근거와 함수 경계는 [Stage11 ACTIVE_WORK](../../governance/stage11/ACTIVE_WORK.md)의 최상단 기록을 확인하세요.
+
+---
+
 ## 2026-12-07 KST — Review sidecar 정리 인계 경계
 
 Stage12 최종 자막이 게시된 뒤 Review sidecar를 정리하는 작업은 아직 구현하거나 운영에 적용하지 않았습니다. CT108 private candidate의 임시 Review ledger에는 `plan.json`·`publication.json`·`result.json`이 있지만 durable queue row와 visible marker가 ledger 위치를 가리키지 않아, 정본 Stage12 코드가 유일한 최초 `PUBLISHED` receipt를 안전하게 찾을 수 없습니다. 랜덤 임시 디렉터리를 추측 검색해 삭제 대상으로 삼지 마세요.
