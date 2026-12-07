@@ -783,7 +783,7 @@
             <section id="file-management-view-subtitle-status" class="file-management-view" data-file-management-panel="subtitle-status" hidden>
                 <h2>보유 작품 상태</h2>
                 <div id="libraryDbStatus" class="library-db-status" aria-live="polite">보유 현황을 확인하고 있습니다.</div>
-                <p class="subtitle-status-context">Stage11 생성 대기열과 검토본 게시·Jellyfin 표시 대기열을 구분해 보여 줍니다. 자동 시작 대기는 타이머 활성 상태를 함께 표시하며, 검토본 생성은 게시 완료를 뜻하지 않습니다.</p>
+                <p class="subtitle-status-context">Stage11 검토본 생성, 별도 Review 트랙 게시·Jellyfin 표시, Stage12 정본 게시 완료 기록을 구분해 보여 줍니다. 검토본 생성은 Review 트랙 표시나 최종 품질 통과를 뜻하지 않습니다.</p>
                 <section class="subtitle-status-panel" id="subtitle-status-panel" aria-live="polite">
                     <div class="subtitle-status-head">
                         <h2 class="subtitle-status-title">Stage11 자막 생성 대기열</h2>
@@ -791,11 +791,12 @@
                     </div>
                     <div class="subtitle-status-current" id="subtitle-status-current">상태를 확인하고 있습니다.</div>
                     <div class="subtitle-status-grid">
-                        <div class="subtitle-status-metric"><strong id="subtitle-count-published">-</strong><span>비공개 검토본 생성</span></div>
+                        <div class="subtitle-status-metric"><strong id="subtitle-count-generated">-</strong><span>Stage11 검토본 생성</span></div>
                         <div class="subtitle-status-metric"><strong id="subtitle-count-pending">-</strong><span>생성 대기</span></div>
                         <div class="subtitle-status-metric"><strong id="subtitle-count-retryable">-</strong><span>생성 중</span></div>
                         <div class="subtitle-status-metric"><strong id="subtitle-count-terminal">-</strong><span>실패</span></div>
                         <div class="subtitle-status-metric"><strong id="subtitle-count-unresolved">-</strong><span>보류</span></div>
+                        <div class="subtitle-status-metric"><strong id="subtitle-count-stage12-published">-</strong><span>Stage12 정본 게시 기록</span></div>
                     </div>
                     <div class="subtitle-status-foot" id="subtitle-status-foot">마지막 활동: 확인 중</div>
                 </section>

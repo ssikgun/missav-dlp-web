@@ -74,6 +74,7 @@ def main():
 
         assert idle["status"] == "idle"
         assert idle["completed"] == 1
+        assert idle["stage12_publication"]["recorded_published"] == 1
         assert idle["remaining"] == 1
         assert idle["unresolved"] == 1
         assert idle["heartbeat"]["present"] is False

@@ -1,3 +1,15 @@
+## 2026-12-07 KST — Stage11·Review·Stage12 상태 구분 후보
+
+**결과/범위:** 현황판에서 `Stage11 검토본 생성`, 별도 Review 트랙의 게시/Jellyfin 표시, `Stage12 정본 게시 기록`을 서로 다른 수치로 표시합니다. 코드는 `teddy-subtitle-stage11`의 후보 소스에 반영했으며 CT108, NAS, Jellyfin에는 배포하거나 쓰지 않았습니다.
+
+- API가 Stage12 rollout DB의 `PUBLISHED` 기록 수를 `stage12_publication.recorded_published`로 추가 반환합니다. 현황판은 Stage11 `GENERATED`를 “Stage11 검토본 생성”으로 표시하고, Stage12 정본 게시 기록은 별도 카드로 보여 줍니다. Review 트랙의 Jellyfin 표시 집계는 기존 별도 대기열 값을 유지합니다. 이 숫자는 rollout DB 기록이지 현재 NAS 파일을 새로 읽은 결과는 아닙니다.
+- HODV-22112는 보류 상태로 유지했고 재실행하지 않았습니다. SORA-613의 Review sidecar와 정본 자막도 건드리지 않았습니다. ASR, Codex/LLM, 운영 타이머, 게시 동작은 실행하지 않았습니다.
+- `node --check templates/teddy-subtitle-status.js`와 `git diff --check`는 통과했습니다. 두 기존 Python status smoke는 이 Windows 실행 환경에 Python 런타임이 없어 실행하지 못했습니다(`python`은 Store alias, `py` 미설치, WSL 미설치).
+- **남은 공통 작업:** Stage12 정본이 게시되고 Jellyfin에서 확인된 뒤 Review sidecar를 정리하려면 Stage11 리뷰 게시 영수증의 작품·경로·SHA·크기를 정본 교체 절차에 연결해야 합니다. 현재 정본 코드에는 그 연결이 없으므로 Review sidecar를 자동 삭제하지 않습니다. SORA-613은 Stage12 승격 자격이 없어 이 교체 흐름의 시험 대상으로 쓰지 않습니다.
+- **다음 권장:** 리뷰 게시 영수증의 읽기 전용 원천과 source identity 결합 여부를 확인한 뒤, 기존 SHA-bound Stage12 교체에 최소 연결을 추가합니다. 영수증이 정확히 결합되지 않으면 자동 정리는 추가하지 않고, 현재의 별도 Review 표시와 Stage12 정본 기록 구분을 유지합니다.
+
+---
+
 ## 2026-12-07 KST — SORA-613 단일 작품 자동 생성 및 리뷰 결과
 
 **결과/범위:** 사용자가 지정한 SORA-613 한 편을 기존 Stage11 대기열·서비스 경로로 처리했습니다. Stage11 V2 생성은 완료됐고 대기열은 `GENERATED` / `PRIVATE_PROVISIONAL_SRT_READY`입니다. JA·KO 검토본은 각 609큐입니다. 이는 품질 PASS나 정본 게시 완료를 뜻하지 않습니다.

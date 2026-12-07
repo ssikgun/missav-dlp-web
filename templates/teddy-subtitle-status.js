@@ -99,11 +99,17 @@
                 ? sum + number(counts[key])
                 : sum;
         }, 0);
-        byId('subtitle-count-published').textContent = number(counts.GENERATED);
+        byId('subtitle-count-generated').textContent = number(counts.GENERATED);
         byId('subtitle-count-pending').textContent = number(counts.PENDING);
         byId('subtitle-count-retryable').textContent = number(counts.RUNNING);
         byId('subtitle-count-terminal').textContent = failed;
         byId('subtitle-count-unresolved').textContent = number(counts.UNRESOLVED);
+        const stage12 = data.stage12_publication;
+        byId('subtitle-count-stage12-published').textContent = stage12
+            && Number.isInteger(stage12.recorded_published)
+            && stage12.recorded_published >= 0
+            ? number(stage12.recorded_published)
+            : '-';
 
         const review = data.review_queue;
         let footText = '생성 상태 갱신: '

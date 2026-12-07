@@ -343,6 +343,9 @@ def build_status_snapshot(
         "review_queue": load_review_queue_summary(
             Path(heartbeat_path).with_name("review-queue-status.json")
         ),
+        "stage12_publication": {
+            "recorded_published": counts["PUBLISHED"],
+        },
         "current_dvd_id": generation_queue["current_dvd_id"] if generation_queue else None,
         "progress": progress,
         "counts": generation_queue["counts"] if generation_queue else counts,

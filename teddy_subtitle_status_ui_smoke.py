@@ -51,6 +51,8 @@ def main():
             "subtitle status panel must not remain in Settings")
     require('data-file-management-view="subtitle-status"' in template,
             "subtitle status tab missing from File Management")
+    require("Stage11 검토본 생성" in template, "STAGE11_GENERATION_LABEL")
+    require("Stage12 정본 게시 완료 기록" in template, "STAGE12_PUBLICATION_CONTEXT")
     require("data-file-management-panel=\"subtitle-status\"" in template,
             "subtitle status panel must be under File Management")
 
@@ -66,6 +68,8 @@ def main():
         "/api/subtitles/status" in script,
         "STATUS_UI_FETCH",
     )
+    require("stage12_publication" in script and "recorded_published" in script,
+            "STAGE12_PUBLICATION_STATUS")
     require(
         "setInterval" in script,
         "STATUS_UI_POLL",
