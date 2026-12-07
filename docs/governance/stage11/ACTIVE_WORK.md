@@ -1,3 +1,12 @@
+## 2026-12-07 KST — saved uncertainty review for IPZZ-687
+
+**No subtitle or pipeline changes were made. This review used only the saved uncertainty manifest, proof, and adjacent JA/KO SRT cues; it made no new ASR or model calls.**
+
+- The manifest contains 33 candidate groups. All 33 source spans are marked `EXCLUDED_UNRESOLVED_PRESERVED` with `retained_supported_output_count=0`. Twenty-nine remain `UNCERTAIN`; four are accepted only as distinct candidate utterances, but none of those four was retained in the SRT. Do not read candidate-level `ACCEPTED` as final subtitle acceptance.
+- Some spans are probably recognition noise or vocalizations; others may remove meaningful dialogue. The stored text/context suggests possible gaps around 02:32 (an answer in the drive-date exchange) and 88:17 (a possible tennis/penis wordplay). Their exact wording is not established, so no line was reconstructed. Two groups explicitly request original audio; seven have targeted second-evidence records. Six separate post-translation audio requests remain preserved in the proof.
+- **Use decision:** keep the visible JA/KO pair as an optional provisional viewing track under the user's “some subtitle is better than none” policy. The omissions may affect scene understanding, so it is not a final-quality result and remains ineligible for Stage12 promotion. Existing canonical subtitles stay untouched.
+- Next options: (1) targeted audio review of only the two potentially material windows before changing those cues; or (2) leave IPZZ-687 provisional and continue one-title-at-a-time queue admissions. Do not rerun the whole title or bulk-admit because of these text-only uncertainties.
+
 ## 2026-12-07 KST — IPZZ-687 result and Downloader subtitle status separation
 
 **S11-MVP001 remains IN_PROGRESS. IPZZ-687 produced paired provisional review SRTs; this is not semantic-quality acceptance or Stage12 eligibility.**
