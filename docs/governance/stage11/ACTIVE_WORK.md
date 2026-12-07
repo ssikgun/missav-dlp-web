@@ -6,6 +6,7 @@
 - SORA-613에 대해 읽은 ledger 두 건은 동일 proof, source fingerprint, Review 경로, 산출물 SHA·크기(36,256바이트)에 일치했습니다. 한 건은 실제 최초 생성 영수증 PUBLISHED, 다른 건은 동일 파일 재시도의 SKIPPED_EXISTING_KO입니다. 뒤의 시도는 Jellyfin visibility 대기 상태였지만 앞선 visible marker는 유지됐습니다. 실제 NAS 파일의 현재 존재 여부나 이번 turn의 재생 상태는 조회하지 않았습니다. HODV-22112는 계속 보류이며 접근하지 않았습니다.
 - CT108 후보에는 최종 정본 확인 후 Review 파일을 제거하는 retire_review_after_final 함수가 있지만, 후보 코드 검색에서 호출부는 없었습니다. 이 함수는 최초 PUBLISHED 영수증, 정확한 Review 경로·SHA·크기, 최종 정본의 정확한 SHA·원본 fingerprint, Jellyfin 가시성을 요구합니다. 정본 GitHub 브랜치에는 해당 Review 모듈/연결이 없습니다.
 - **새로 확인된 상태 위험:** 현 exporter는 proof-bound REVIEW_TRACK_VISIBLE marker만 집계하고 파일 제거 상태를 기록하지 않습니다. final 후 sidecar만 제거하면 현황판에 Review가 계속 visible로 남습니다. 안전한 통합에는 최초 PUBLISHED 영수증을 유일하게 고르고, receipt가 누락·중복·불일치하면 중지하며, 정본/Jellyfin 확인 뒤 RETIRED를 기록해 visible 집계를 갱신하는 흐름이 함께 필요합니다.
+- **구현 경계:** Stage12Replacement.run은 journal이 COMPLETED이면 곧바로 반환하므로, 최종 게시 완료 뒤 sidecar 정리에서 중단된 실행도 재호출 시 정리를 재개해야 합니다. Stage12BatchRunner의 신규 정본 게시 경로에도 같은 처리가 필요합니다. 또한 Stage12RolloutStateStore._connect는 schema 생성과 commit을 하므로 private queue 영수증 조회는 직접 SQLite mode=ro로 열어야 합니다. Review queue는 proof별 RETIRED marker를 visible marker보다 먼저 확인해 이전 provisional을 재게시하지 않아야 합니다.
 - 이 turn은 source audit까지만 했습니다. 코드·테스트·운영 변경, 모델/ASR 호출, 파일 제거는 하지 않았습니다. SORA-613은 Stage12 승격 부적격이므로 실제 정본 교체 시험에 쓰지 않습니다.
 - **다음 권장:** 기존 SHA-bound Stage12 교체와 결합할 generic receipt reader + retired 상태 기록을 정본 코드 후보에 구현하고, 기존 replacement/status smoke에 최소한의 fixture만 보강합니다. 실제 NAS/Jellyfin sidecar 정리는 별도 실행 승인과 Stage12-eligible final이 생기기 전까지 하지 않습니다.
 
