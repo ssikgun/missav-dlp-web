@@ -1,3 +1,12 @@
+## 2026-12-07 KST — IPZZ-687 result and Downloader subtitle status separation
+
+**S11-MVP001 remains IN_PROGRESS. IPZZ-687 produced paired private provisional review SRTs; this is not semantic-quality acceptance or Stage12 eligibility.**
+
+- The approved Stage11 queue execution completed IPZZ-687 with 340 JA and 340 KO cues. The saved SRT hashes match the durable proof. The proof retains 33 unresolved uncertainties and 6 post-translation targeted audio requests; the run used 48 Codex calls within the 128-call limit and 19 targeted ASR requests over about 3,766 seconds. Structural evidence does not establish full-title semantic quality or playback sync.
+- The optional review track reached its published receipt, with Jellyfin visibility still `PENDING_JELLYFIN_VISIBILITY`. This does not promote the unresolved result to final or Stage12-eligible.
+- The Downloader subtitle panel now separates Stage11 generation counts and status from the optional review-posting/Jellyfin visibility queue. A root-owned exporter reads the private queue read-only and exposes only an allowlisted summary through the existing read-only runtime mount; the dashboard container does not receive the private queue database or artifacts. The exporter refreshes every 45 seconds, and the panel tab is labeled “자막 현황.” The Stage11 generation timer and existing subtitles were not changed.
+- Next: confirm the optional track’s Jellyfin visibility and review the provisional pair before any final replacement. Keep bulk admission and production promotion as separate decisions.
+
 ## 2026-12-06 KST — Focused audio-dispute review attempt did not return a decision
 
 One user-approved targeted Codex CLI attempt used saved source-bound ASR text and adjacent cue context through the isolated tools-off runner. The CLI exited nonzero; no structured response or receipt was produced, and remote processing is unknown. No new ASR/translation generation, subtitle materialization, or NAS/Jellyfin write occurred. This is not a semantic review pass. The failure record does not retain stderr, so the exact cause remains unknown. Preserve the unresolved state and do not retry automatically; diagnose the failure before requesting a new bounded attempt.
