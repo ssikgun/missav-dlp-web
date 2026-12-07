@@ -1109,6 +1109,144 @@ class Stage12RolloutStateStore:
                     )
             return state
 
+    def requeue_failed_generation(
+        self,
+        dvd_id: str,
+        *,
+        expected_sequence: int,
+        expected_failure_reason: str,
+        media_path_identity: str,
+        holding_identity: str,
+        source_size_bytes: int,
+        source_mtime_ns: int,
+        authorization: str,
+    ) -> Stage12RolloutState:
+        """Requeue one audited generation failure after source and history checks."""
+
+        if type(expected_failure_reason) is not str or not expected_failure_reason:
+            raise Stage12RolloutValidationError(
+                "generation requeue requires the exact prior failure reason"
+            )
+        if type(authorization) is not str or not authorization.strip():
+            raise Stage12RolloutValidationError(
+                "generation requeue requires an authorization record"
+            )
+
+        state = self.validate_explicit_retry(
+            dvd_id,
+            expected_sequence=expected_sequence,
+            media_path_identity=media_path_identity,
+            holding_identity=holding_identity,
+            source_size_bytes=source_size_bytes,
+            source_mtime_ns=source_mtime_ns,
+        )
+        if state.last_transition_reason != expected_failure_reason:
+            raise Stage12InvalidTransitionError(
+                "generation requeue failure reason does not match"
+            )
+        if (
+            state.eligibility != ELIGIBLE_NEEDS_KO
+            or state.existing_ko != EXISTING_KO_ABSENT
+            or state.destination_relative is not None
+        ):
+            raise Stage12RolloutIdentityError(
+                "generation requeue requires an unpublished eligible title"
+            )
+
+        provenance_json = _canonical_provenance(
+            {
+                "operation": "STAGE11_EXPLICIT_GENERATION_REQUEUE",
+                "authorization": authorization,
+                "prior_failure_reason": expected_failure_reason,
+                "prior_failure_sequence": expected_sequence,
+                "holding_identity": holding_identity,
+                "media_path_identity": media_path_identity,
+                "source_size_bytes": source_size_bytes,
+                "source_mtime_ns": source_mtime_ns,
+            }
+        )
+        now = _utc_now()
+        sequence = expected_sequence + 1
+        with self._transaction() as connection:
+            row = self._get_in_transaction(connection, dvd_id)
+            if row is None:
+                raise Stage12RolloutValidationError(
+                    "generation requeue title does not exist"
+                )
+            if (
+                row["status"] != STATE_FAILED_RETRYABLE
+                or int(row["transition_sequence"]) != expected_sequence
+                or row["last_transition_reason"] != expected_failure_reason
+            ):
+                raise Stage12InvalidTransitionError(
+                    "generation requeue state changed during preflight"
+                )
+            if (
+                row["media_path_identity"] != media_path_identity
+                or row["holding_identity"] != holding_identity
+                or int(row["source_size_bytes"]) != source_size_bytes
+                or int(row["source_mtime_ns"]) != source_mtime_ns
+                or row["eligibility"] != ELIGIBLE_NEEDS_KO
+                or row["existing_ko"] != EXISTING_KO_ABSENT
+                or any(
+                    row[field_name] is not None
+                    for field_name in (
+                        "artifact_path",
+                        "artifact_sha256",
+                        "report_path",
+                        "report_sha256",
+                        "destination_relative",
+                    )
+                )
+            ):
+                raise Stage12RolloutIdentityError(
+                    "generation requeue source or publication identity changed"
+                )
+
+            cursor = connection.execute(
+                """
+                UPDATE stage12_rollout_titles
+                SET status = ?, updated_at = ?, transition_sequence = ?,
+                    last_transition_reason = ?,
+                    last_transition_provenance_json = ?
+                WHERE dvd_id = ? AND status = ? AND transition_sequence = ?
+                """,
+                (
+                    STATE_PENDING,
+                    now,
+                    sequence,
+                    "STAGE11_EXPLICIT_GENERATION_REQUEUE",
+                    provenance_json,
+                    dvd_id,
+                    STATE_FAILED_RETRYABLE,
+                    expected_sequence,
+                ),
+            )
+            if cursor.rowcount != 1:
+                raise Stage12InvalidTransitionError(
+                    "generation requeue state changed during transition"
+                )
+            connection.execute(
+                """
+                INSERT INTO stage12_rollout_events(
+                    dvd_id, from_status, to_status,
+                    transition_sequence, transitioned_at,
+                    reason, provenance_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    dvd_id,
+                    STATE_FAILED_RETRYABLE,
+                    STATE_PENDING,
+                    sequence,
+                    now,
+                    "STAGE11_EXPLICIT_GENERATION_REQUEUE",
+                    provenance_json,
+                ),
+            )
+            updated = self._get_in_transaction(connection, dvd_id)
+            return _state_from_row(updated)
+
     def validate_explicit_retry_recovery(
         self,
         dvd_id: str,
