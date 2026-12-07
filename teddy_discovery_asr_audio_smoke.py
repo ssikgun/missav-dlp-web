@@ -91,6 +91,34 @@ class FakeFrame:
         return self.array
 
 
+class FakeInvalidDataError(Exception):
+    pass
+
+
+class FakePacket:
+    def __init__(
+        self,
+        frames=(),
+        *,
+        size=1,
+        pts=None,
+        duration=None,
+        time_base=None,
+        error=None,
+    ):
+        self.frames = frames
+        self.size = size
+        self.pts = pts
+        self.duration = duration
+        self.time_base = time_base
+        self.error = error
+
+    def decode(self):
+        if self.error is not None:
+            raise self.error
+        return self.frames
+
+
 class FakeContainer:
     def __init__(
         self,
@@ -99,6 +127,7 @@ class FakeContainer:
         audio_streams=None,
         lazy_error=None,
         lazy_error_after=None,
+        demux_packets=None,
     ):
         self.frames = tuple(frames)
         self.streams = SimpleNamespace(
@@ -106,27 +135,37 @@ class FakeContainer:
         )
         self.lazy_error = lazy_error
         self.lazy_error_after = lazy_error_after
-        self.decode_calls = []
+        self.demux_packets = demux_packets
+        self.demux_calls = []
+        self.demux_calls = []
         self.close_calls = 0
 
-    def decode(self, *args, **kwargs):
-        self.decode_calls.append((args, kwargs))
-
-        def lazy_frames():
-            for index, frame in enumerate(self.frames):
-                if (
-                    self.lazy_error is not None
-                    and self.lazy_error_after == index
-                ):
-                    raise self.lazy_error
-                yield frame
+    def _lazy_frames(self):
+        for index, frame in enumerate(self.frames):
             if (
                 self.lazy_error is not None
-                and self.lazy_error_after == len(self.frames)
+                and self.lazy_error_after == index
             ):
                 raise self.lazy_error
+            yield frame
+        if (
+            self.lazy_error is not None
+            and self.lazy_error_after == len(self.frames)
+        ):
+            raise self.lazy_error
 
-        return lazy_frames()
+    def decode(self, *args, **kwargs):
+        self.demux_calls.append((args, kwargs))
+        return self._lazy_frames()
+
+    def demux(self, *args, **kwargs):
+        self.demux_calls.append((args, kwargs))
+        if self.demux_packets is not None:
+            return iter(self.demux_packets)
+        return iter((
+            FakePacket(self._lazy_frames()),
+            FakePacket((), size=0),
+        ))
 
     def close(self):
         self.close_calls += 1
@@ -235,6 +274,9 @@ class FakeAV:
         self.open_calls = []
         self.audio = SimpleNamespace(
             resampler=SimpleNamespace(AudioResampler=resampler_class)
+        )
+        self.error = SimpleNamespace(
+            InvalidDataError=FakeInvalidDataError
         )
 
     def open(self, path, *, mode):
@@ -440,10 +482,10 @@ def main():
         assert len(fake_av.open_calls) == 1
         assert fake_av.open_calls[0][0] == source.local_path
         assert fake_av.open_calls[0][1] == "r"
-        assert len(container.decode_calls) == 1
-        assert container.decode_calls[0][0] == (selected_audio_stream,)
-        assert container.decode_calls[0][0][0] is selected_audio_stream
-        assert container.decode_calls[0][1] == {}
+        assert len(container.demux_calls) == 1
+        assert container.demux_calls[0][0] == (selected_audio_stream,)
+        assert container.demux_calls[0][0][0] is selected_audio_stream
+        assert container.demux_calls[0][1] == {}
         assert container.close_calls == 1
         assert FakeResampler.instances[0].kwargs == {
             "format": "s16",
@@ -498,10 +540,10 @@ def main():
                 numpy_module=np,
             )
         )
-        assert other_index_container.decode_calls[0][0] == (
+        assert other_index_container.demux_calls[0][0] == (
             other_audio_stream,
         )
-        assert other_index_container.decode_calls[0][1] == {}
+        assert other_index_container.demux_calls[0][1] == {}
 
         before = source.local_path and Path(source.local_path).read_bytes()
         requested_range_container = FakeContainer(
@@ -894,6 +936,107 @@ def main():
             assert type(error) is ASRAudioError
         else:
             raise AssertionError("lazy post-frame error was not wrapped")
+
+        audio_time_base = Fraction(1, 48_000)
+        tail_stream = SimpleNamespace(
+            index=1,
+            time_base=audio_time_base,
+            start_time=0,
+            duration=2_048,
+            codec_context=SimpleNamespace(
+                frame_size=1_024,
+                sample_rate=48_000,
+                name="aac",
+            ),
+        )
+        tail_frame = FakeFrame(
+            np.zeros(1_024, dtype=np.float32),
+            pts=0,
+            time_base=audio_time_base,
+            sample_rate=48_000,
+            source_samples=1_024,
+        )
+        tail_container = FakeContainer(
+            [],
+            audio_streams=[tail_stream],
+            demux_packets=(
+                FakePacket(
+                    (tail_frame,),
+                    pts=0,
+                    duration=1_024,
+                    time_base=audio_time_base,
+                ),
+                FakePacket(
+                    size=254,
+                    pts=1_024,
+                    duration=1_024,
+                    time_base=audio_time_base,
+                    error=FakeInvalidDataError("invalid final AAC packet"),
+                ),
+                FakePacket((), size=0),
+            ),
+        )
+        tail_chunks = tuple(
+            iter_audio_chunks(
+                source,
+                chunk_seconds=1,
+                av_module=FakeAV(tail_container),
+                numpy_module=np,
+            )
+        )
+        assert tail_chunks
+        assert tail_chunks[-1].end_ms <= 22
+        assert tail_container.demux_calls[0][0] == (tail_stream,)
+
+        middle_stream = SimpleNamespace(
+            index=1,
+            time_base=audio_time_base,
+            start_time=0,
+            duration=3_072,
+            codec_context=SimpleNamespace(
+                frame_size=1_024,
+                sample_rate=48_000,
+                name="aac",
+            ),
+        )
+        middle_container = FakeContainer(
+            [],
+            audio_streams=[middle_stream],
+            demux_packets=(
+                FakePacket((tail_frame,), pts=0, duration=1_024, time_base=audio_time_base),
+                FakePacket(
+                    size=254,
+                    pts=1_024,
+                    duration=1_024,
+                    time_base=audio_time_base,
+                    error=FakeInvalidDataError("invalid middle AAC packet"),
+                ),
+                FakePacket(
+                    (FakeFrame(
+                        np.zeros(1_024, dtype=np.float32),
+                        pts=2_048,
+                        time_base=audio_time_base,
+                        sample_rate=48_000,
+                        source_samples=1_024,
+                    ),),
+                    pts=2_048,
+                    duration=1_024,
+                    time_base=audio_time_base,
+                ),
+                FakePacket((), size=0),
+            ),
+        )
+        expect(
+            ASRAudioError,
+            lambda: tuple(
+                iter_audio_chunks(
+                    source,
+                    chunk_seconds=1,
+                    av_module=FakeAV(middle_container),
+                    numpy_module=np,
+                )
+            ),
+        )
 
         expect(
             ASRAudioUnsafeTimelineError,
