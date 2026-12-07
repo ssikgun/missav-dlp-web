@@ -118,6 +118,75 @@ def load_review_queue_summary(path):
         return None
 
 
+
+_GENERATION_QUEUE_STATUSES = (
+    "PENDING", "RUNNING", "GENERATED", "PUBLISHED",
+    "FAILED_RETRYABLE", "FAILED_TERMINAL", "UNRESOLVED",
+    "SKIPPED_EXISTING_KO",
+)
+_GENERATION_QUEUE_STATUS_VALUES = {
+    "running", "starting", "finishing", "waiting", "idle", "attention", "stale",
+}
+GENERATION_QUEUE_FRESH_SECONDS = 180
+
+
+def _safe_generation_title_id(value):
+    if type(value) is not str or not 1 <= len(value) <= 80:
+        return None
+    if not all(char.isascii() and (char.isalnum() or char == "-") for char in value):
+        return None
+    return value
+
+
+def load_generation_queue_summary(path, *, now_epoch):
+    try:
+        payload = json.loads(Path(path).read_text(encoding="utf-8"))
+        if type(payload) is not dict or payload.get("schema_version") != 1:
+            return None
+        raw_counts = payload.get("counts")
+        if type(raw_counts) is not dict:
+            return None
+        counts = {}
+        for status in _GENERATION_QUEUE_STATUSES:
+            value = raw_counts.get(status, 0)
+            if type(value) is not int or value < 0:
+                return None
+            counts[status] = value
+        updated = _parse_timestamp(payload.get("updated_at"))
+        if updated is None:
+            return None
+        age = max(0.0, float(now_epoch) - updated.timestamp())
+        status = payload.get("status")
+        if type(status) is not str or status not in _GENERATION_QUEUE_STATUS_VALUES:
+            return None
+        if age > GENERATION_QUEUE_FRESH_SECONDS:
+            status = "stale"
+
+        def safe_id(key):
+            return _safe_generation_title_id(payload.get(key))
+
+        last_activity = payload.get("last_activity_at")
+        if _parse_timestamp(last_activity) is None:
+            last_activity = None
+        service_state = payload.get("service_state")
+        if type(service_state) is not str:
+            service_state = "unknown"
+        return {
+            "status": status,
+            "updated_at": payload.get("updated_at"),
+            "age_seconds": round(age, 1),
+            "fresh": age <= GENERATION_QUEUE_FRESH_SECONDS,
+            "service_active": payload.get("service_active") is True,
+            "service_state": service_state,
+            "current_dvd_id": safe_id("current_dvd_id"),
+            "next_dvd_id": safe_id("next_dvd_id"),
+            "latest_generated_dvd_id": safe_id("latest_generated_dvd_id"),
+            "last_activity_at": last_activity,
+            "counts": counts,
+        }
+    except (OSError, ValueError, TypeError, UnicodeError):
+        return None
+
 def build_status_snapshot(
     *,
     state_path=DEFAULT_STATE_PATH,
@@ -257,21 +326,28 @@ def build_status_snapshot(
         )
     )
 
+    generation_queue = load_generation_queue_summary(
+        Path(heartbeat_path).with_name("generation-queue-status.json"),
+        now_epoch=now_epoch,
+    )
+
     return {
-        "status": overall_status,
+        "status": generation_queue["status"] if generation_queue else "unavailable",
+        "message": None if generation_queue else "Stage11 generation queue status is unavailable.",
+        "generation_queue": generation_queue,
         "review_queue": load_review_queue_summary(
             Path(heartbeat_path).with_name("review-queue-status.json")
         ),
-        "current_dvd_id": current_dvd_id,
+        "current_dvd_id": generation_queue["current_dvd_id"] if generation_queue else None,
         "progress": progress,
-        "counts": counts,
-        "remaining": counts["PENDING"],
-        "completed": counts["PUBLISHED"],
-        "retryable": counts["FAILED_RETRYABLE"],
-        "failed_terminal": counts["FAILED_TERMINAL"],
-        "unresolved": counts["UNRESOLVED"],
+        "counts": generation_queue["counts"] if generation_queue else counts,
+        "remaining": generation_queue["counts"]["PENDING"] if generation_queue else counts["PENDING"],
+        "completed": generation_queue["counts"]["GENERATED"] if generation_queue else counts["PUBLISHED"],
+        "retryable": generation_queue["counts"]["FAILED_RETRYABLE"] if generation_queue else counts["FAILED_RETRYABLE"],
+        "failed_terminal": generation_queue["counts"]["FAILED_TERMINAL"] if generation_queue else counts["FAILED_TERMINAL"],
+        "unresolved": generation_queue["counts"]["UNRESOLVED"] if generation_queue else counts["UNRESOLVED"],
         "active_titles": active_titles,
-        "last_activity_at": last_activity_at,
+        "last_activity_at": generation_queue["last_activity_at"] if generation_queue else last_activity_at,
         "last_transition": last_transition,
         "heartbeat": {
             "present": heartbeat["present"],
