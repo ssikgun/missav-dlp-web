@@ -976,15 +976,37 @@ def main():
                 FakePacket((), size=0),
             ),
         )
+        class TailRatioResampler(FakeResampler):
+            def __init__(self, **kwargs):
+                super().__init__(**kwargs)
+                self.total_input = 0
+                self.total_output = 0
+
+            def resample(self, frame):
+                self.calls.append(frame)
+                if frame is None:
+                    return []
+                self.total_input += frame.samples
+                expected = (
+                    self.total_input * ASR_AUDIO_SAMPLE_RATE + 24_000
+                ) // 48_000
+                size = expected - self.total_output
+                self.total_output = expected
+                return [FakeOutputFrame(np.zeros(size, dtype=np.int16))]
+
         tail_chunks = tuple(
             iter_audio_chunks(
                 source,
                 chunk_seconds=1,
-                av_module=FakeAV(tail_container),
+                av_module=FakeAV(
+                    tail_container,
+                    resampler_class=TailRatioResampler,
+                ),
                 numpy_module=np,
             )
         )
         assert tail_chunks
+        assert sum(item.samples.size for item in tail_chunks) == 341
         assert tail_chunks[-1].end_ms <= 22
         assert tail_container.demux_calls[0][0] == (tail_stream,)
 
