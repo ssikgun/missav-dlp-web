@@ -1,6 +1,6 @@
 ## 2026-12-07 KST — IPZZ-687 result and Downloader subtitle status separation
 
-**S11-MVP001 remains IN_PROGRESS. IPZZ-687 produced paired private provisional review SRTs; this is not semantic-quality acceptance or Stage12 eligibility.**
+**S11-MVP001 remains IN_PROGRESS. IPZZ-687 produced paired provisional review SRTs; this is not semantic-quality acceptance or Stage12 eligibility.**
 
 - The approved Stage11 queue execution completed IPZZ-687 with 340 JA and 340 KO cues. The saved SRT hashes match the durable proof. The proof retains 33 unresolved uncertainties and 6 post-translation targeted audio requests; the run used 48 Codex calls within the 128-call limit and 19 targeted ASR requests over about 3,766 seconds. Structural evidence does not establish full-title semantic quality or playback sync.
 - The optional review track first recorded `PENDING_JELLYFIN_VISIBILITY`; a later proof-hash-bound visibility marker records `REVIEW_TRACK_VISIBLE`, and the dashboard now counts it as visible. This is still only an optional review track and does not promote the unresolved result to final or Stage12-eligible.
