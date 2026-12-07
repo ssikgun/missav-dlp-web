@@ -38,7 +38,8 @@ def main():
     for token in (
         'id="subtitle-status-panel"',
         'id="subtitle-status-badge"',
-        'id="subtitle-count-published"',
+        'id="subtitle-count-generated"',
+        'id="subtitle-count-stage12-published"',
         'id="subtitle-count-pending"',
         'id="subtitle-count-retryable"',
         'id="subtitle-count-terminal"',
