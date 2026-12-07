@@ -97,6 +97,15 @@
             heartbeatText = ' · heartbeat 오래됨';
         }
 
+        const review = data.review_queue;
+        if (review) {
+            heartbeatText += ' · 검토본 표시 ' + number(review.visible)
+                + ' · 표시 미확인 ' + number(review.generated)
+                + ' · 처리 중 ' + number(review.running)
+                + ' · 대기 ' + number(review.pending)
+                + ' · 보류 ' + number(review.held);
+        }
+
         foot.textContent =
             '마지막 활동: '
             + formatTime(data.last_activity_at)
