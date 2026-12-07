@@ -1,0 +1,11 @@
+[Unit]
+Description=Refresh Stage11 generation status for the Downloader dashboard
+
+[Timer]
+OnBootSec=20s
+OnUnitInactiveSec=45s
+AccuracySec=5s
+Unit=teddy-subtitle-v2-status.service
+
+[Install]
+WantedBy=timers.target
