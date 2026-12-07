@@ -125,7 +125,7 @@ _GENERATION_QUEUE_STATUSES = (
     "SKIPPED_EXISTING_KO",
 )
 _GENERATION_QUEUE_STATUS_VALUES = {
-    "running", "starting", "finishing", "waiting", "idle", "attention", "stale",
+    "running", "starting", "finishing", "waiting", "unscheduled", "idle", "attention", "stale",
 }
 GENERATION_QUEUE_FRESH_SECONDS = 180
 
@@ -171,6 +171,9 @@ def load_generation_queue_summary(path, *, now_epoch):
         service_state = payload.get("service_state")
         if type(service_state) is not str:
             service_state = "unknown"
+        timer_state = payload.get("timer_state")
+        if type(timer_state) is not str:
+            timer_state = "unknown"
         return {
             "status": status,
             "updated_at": payload.get("updated_at"),
@@ -178,6 +181,8 @@ def load_generation_queue_summary(path, *, now_epoch):
             "fresh": age <= GENERATION_QUEUE_FRESH_SECONDS,
             "service_active": payload.get("service_active") is True,
             "service_state": service_state,
+            "timer_active": payload.get("timer_active") is True,
+            "timer_state": timer_state,
             "current_dvd_id": safe_id("current_dvd_id"),
             "next_dvd_id": safe_id("next_dvd_id"),
             "latest_generated_dvd_id": safe_id("latest_generated_dvd_id"),
