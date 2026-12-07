@@ -411,6 +411,86 @@ def main():
             "RUNNING_CRASH_RECOVERY",
         )
 
+        retry_record = inventory_record("RETRY-001", holding_id=174)
+        retry_store = Stage12RolloutStateStore(
+            root / "generation-retry" / "state.sqlite3"
+        )
+        retry_store.initialize_from_inventory(
+            Stage12HoldingsInventoryReport((retry_record,))
+        )
+        retry_store.transition(
+            retry_record.dvd_id,
+            STATE_RUNNING,
+            reason="START_GENERATION_RETRY_FIXTURE",
+            provenance={"operation": "SMOKE"},
+        )
+        retry_failed = retry_store.transition(
+            retry_record.dvd_id,
+            STATE_FAILED_RETRYABLE,
+            reason="ASR_AUDIO_DECODE_FAILED_INVALID_DATA",
+            provenance={"operation": "SMOKE", "artifacts_created": False},
+        )
+        retry_args = {
+            "dvd_id": retry_record.dvd_id,
+            "expected_failure_reason": "ASR_AUDIO_DECODE_FAILED_INVALID_DATA",
+            "media_path_identity": retry_record.media_path_identity,
+            "holding_identity": retry_record.holding_identity,
+            "source_size_bytes": retry_record.source_size_bytes,
+            "source_mtime_ns": retry_record.source_mtime_ns,
+            "authorization": "SMOKE: approved single-title generation retry",
+        }
+        expect_raises(
+            Stage12InvalidTransitionError,
+            lambda: retry_store.transition(
+                retry_record.dvd_id,
+                STATE_PENDING,
+                reason="GENERIC_FAILED_REQUEUE",
+                provenance={"operation": "SMOKE"},
+                expected_from=STATE_FAILED_RETRYABLE,
+                expected_sequence=retry_failed.transition_sequence,
+            ),
+            "GENERIC_FAILED_REQUEUE_BLOCKED",
+        )
+        expect_raises(
+            Stage12InvalidTransitionError,
+            lambda: retry_store.requeue_failed_generation(
+                **retry_args,
+                expected_sequence=retry_failed.transition_sequence - 1,
+            ),
+            "STALE_GENERATION_REQUEUE_BLOCKED",
+        )
+        require(
+            retry_store.get(retry_record.dvd_id) == retry_failed,
+            "FAILED_STATE_PRESERVED_AFTER_REQUEUE_REJECTION",
+        )
+        requeued = retry_store.requeue_failed_generation(
+            **retry_args,
+            expected_sequence=retry_failed.transition_sequence,
+        )
+        require(
+            requeued.status == STATE_PENDING
+            and requeued.transition_sequence == retry_failed.transition_sequence + 1
+            and requeued.last_transition_reason
+            == "STAGE11_EXPLICIT_GENERATION_REQUEUE",
+            "EXPLICIT_GENERATION_REQUEUE_AUDITED",
+        )
+        with sqlite3.connect(retry_store.state_path) as connection:
+            requeue_event = connection.execute(
+                "SELECT from_status, to_status, reason "
+                "FROM stage12_rollout_events WHERE dvd_id = ? "
+                "ORDER BY transition_sequence DESC LIMIT 1",
+                (retry_record.dvd_id,),
+            ).fetchone()
+        require(
+            requeue_event
+            == (
+                STATE_FAILED_RETRYABLE,
+                STATE_PENDING,
+                "STAGE11_EXPLICIT_GENERATION_REQUEUE",
+            ),
+            "EXPLICIT_GENERATION_REQUEUE_EVENT_RECORDED",
+        )
+
         second = records[1]
         artifact_path = str(root / "artifact.json")
         report_path = str(root / "report.json")
