@@ -4,11 +4,11 @@
 
 - 준비된 ASR을 이어 사용했고, 불확실 구간 52개 Whisper 근거 창을 추가했습니다. Codex CLI 응답의 타임아웃·형식 오류는 기존 정책에 따라 실패한 묶음만 더 작게 나눠 재처리했으며 완료된 묶음은 보존했습니다. 새 검증 도구, 로컬 LLM, Hermes, 운영 설정 변경은 없었습니다.
 - 저장된 proof는 불확실성 155건을 남기고 `stage12_publish_eligible=false`를 기록합니다. 따라서 정본 `.ja.srt` / `.ko.srt`는 설치하지 않았습니다. HODV-22112도 계속 보류이며 재실행하지 않았습니다.
-- 승인된 리뷰 경로에는 `SORA-613.Review.ko.srt`만 설치했습니다(36,256바이트, SHA-256 `a2754c2a1eadf6d5282039114c3e3913dba76495e5d447a44c6f41c0974cbf9c`). Jellyfin 결과는 `REVIEW_TRACK_VISIBLE`, `external_visible=true`, `refresh_required=true`입니다. 이 시도에서 항목 새로고침은 수행하지 않았으며, 리뷰 sidecar를 정본 게시로 간주하지 않습니다.
-- **다운로더 현황판:** 로그인된 브라우저가 인증 화면을 표시해 UI에는 접근하지 않았습니다. SSH의 읽기 전용 대조에서 현황판이 사용하는 Stage12 상태 DB에는 SORA-613 행이 없었고, 최신 이벤트는 DLDSS-557(2026-11-21)입니다. heartbeat도 56일 이상 오래됐습니다. 따라서 현황판은 이번 Stage11 비공개 생성/리뷰 상태를 나타내지 않습니다. Stage11 비공개 작업과 Stage12 정본 게시를 별도 상태로 표시하는 연동이 남았습니다.
+- 승인된 리뷰 경로에는 `SORA-613.Review.ko.srt`만 설치했습니다(36,256바이트, SHA-256 `a2754c2a1eadf6d5282039114c3e3913dba76495e5d447a44c6f41c0974cbf9c`). 후속 exact-item PlaybackInfo 확인은 `external_visible=true`, `subtitle_language=kor`, `subtitle_codec=subrip`, `refresh_required=false`, `refresh_method=NONE_ALREADY_VISIBLE`를 반환했습니다. 따라서 Jellyfin 새로고침 요청은 필요하지 않았고 보내지 않았습니다. 리뷰 sidecar는 정본 게시가 아닙니다.
+- **다운로더 현황판 정정:** 처음에는 Stage12 정본 rollout DB만 조회해 SORA-613이 없다고 잘못 판단했습니다. 실제 Stage11 exporter의 최신 `generation-queue-status.json`은 2026-12-07 18:27 KST 갱신, `status=idle`, `timer_active=true`, `GENERATED=6`, `UNRESOLVED=1`, `latest_generated_dvd_id=SORA-613`입니다. 리뷰 현황은 `visible=6`, `generated=1`, `pending=0`, `running=0`, `held=0`입니다. 따라서 기존 현황판이 이번 생성과 리뷰 인식을 반영하고 있습니다. 별도 Stage12 정본 게시 DB에 SORA-613이 없는 것은 아직 정본 게시되지 않은 상태와 일치합니다. 브라우저 화면은 로그인 요구 때문에 직접 확인하지 않았으며 인증 정보 입력은 하지 않았습니다.
+- **다음 권장 작업:** SORA-613의 리뷰 sidecar를 실제 재생으로 확인한 뒤, 사용자가 승인한 “보류작도 provisional 자막이 있으면 우선 공개하고 수정본으로 교체” 원칙을 공통 Stage11→Stage12 상태·교체 규칙에 연결합니다. 현재 결과는 그 규칙으로 정본 게시되지 않았으므로, 임의로 `.ko.srt`를 덮어쓰지 않습니다. 그 다음 다른 작품을 추가하기 전에 이 상태 구분이 현황판에 정확히 유지되는지 확인합니다. 이 한 편만으로 다작품 무인 운영 완료를 판정하지 않습니다.
 
-**다음 권장 작업:** SORA-613의 불확실 대사를 사용자에게 보이지 않는 경고로 정확히 표현하도록 현황판에 Stage11 비공개 상태를 별도 연결합니다. 이어 SORA-613 리뷰 sidecar를 실제 재생에서 확인하고, 사용자 기준에 따라 provisional 게시와 정본 승격 규칙을 확정합니다. 이 결과만으로 여러 작품의 무인 운영 준비 완료로 판정하지 않습니다.
-
+---
 ---
 
 ## 2026-12-07 KST — START-649 생성 결과 및 Jellyfin 리뷰 인식 완료
