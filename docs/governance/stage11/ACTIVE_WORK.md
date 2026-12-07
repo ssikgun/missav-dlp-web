@@ -1,3 +1,17 @@
+## 2026-12-07 KST — START-649 생성 결과 및 자동 리뷰 설치 정정
+
+**정정/현재 상태:** START-649의 Stage11 생성은 완료됐습니다. 상태는 `GENERATED` 순번 5, 사유 `PRIVATE_PROVISIONAL_SRT_READY`입니다. 검토용 SRT 두 파일은 비공개 작업 경로에 있습니다. HODV-22112는 계속 보류이며 재실행하지 않았습니다.
+
+- 기존 오디오 스모크와 Stage12 상태 스모크가 통과했습니다. 마지막 AAC 손상 패킷은 스트림 끝의 코덱 1프레임 조건에서만 건너뛰고, 가상 48kHz→16kHz 변환 픽스처를 수정했습니다. 공통 코드 커밋 `5e73a8b`, 오디오 스모크 픽스처 `cda4140`.
+- 첫 실행은 AAC 마지막 패킷 오류로 기준 ASR 저장 전 끝났습니다. 명시적 재대기 후 기준 ASR(86,945바이트)을 만들고 기존 Stage11 timer/systemd→격리 Codex CLI 경로로 이어갔습니다. Hermes/로컬 LLM은 사용하지 않았습니다.
+- 일본어·한국어 SRT는 각 165큐이며 타임코드가 일치하고 겹침은 각각 0입니다. 저장된 파일 SHA-256은 rollout 상태의 파일 해시와 일치합니다. proof는 `provisional_trial_only=true`, `stage12_publish_eligible=false`, 미확정 불확실성 13건, 번역 후 음성 확인 요청 2건을 기록합니다. 따라서 이는 검토용 provisional 생성이지 품질 PASS가 아닙니다.
+- Codex CLI는 호출당 120초 한도였습니다. `CODEX_TIMEOUT` 3건을 기존 분할 정책으로 해당 배치만 나눠 이어갔고, 완료 영수증/중간 산출물은 보존했습니다. 전체 작품을 다시 실행하지 않았습니다.
+- **예상하지 못한 기존 서비스 부작용:** `durable_tick`의 `drain_private_review_queue`가 provisional 결과를 리뷰 트랙으로 NAS에 설치했습니다. `START/START-649/START-649.Review.ko.srt`, 11,154바이트, SHA-256 `2b892c13dadab259494db519eee21b91e812dd19e155352694b6b79467951fb`. Jellyfin 가시성은 `PENDING_JELLYFIN_VISIBILITY`였고 확인 대기를 중단했습니다. canonical `START-649.ko.srt`는 여전히 없으며 기존 자막은 교체되지 않았습니다. 이 리뷰 트랙을 임의로 삭제하지 않았습니다.
+- 실행 중인 서비스는 Jellyfin 확인 대기 중 중지했고, systemd 실패 표시만 초기화했습니다. 타이머는 활성 상태를 유지합니다. 대기열은 PENDING=0, RUNNING=0, START-649=GENERATED입니다. 다운로더 현황판 JSON도 대기열 계산과 일치합니다(visible=4, generated=2, pending=0, running=0, held=0); START-649은 Jellyfin 미가시 generated에 포함됩니다.
+- 후속 결정은 START-649 리뷰 트랙의 보존 여부와 자동 리뷰 설치를 향후에도 기본으로 허용할지입니다. 삭제나 Jellyfin 쓰기는 별도 승인 전 하지 않습니다.
+
+---
+
 ## 2026-12-07 KST — START-649 자동 생성 재개 진행 중
 
 **START-649 한 편만 사용자 승인으로 재시도 중입니다. HODV-22112는 보류 상태 그대로이며 다시 실행하지 않았습니다. 현재 기준 ASR은 저장됐고, 기존 Stage11 systemd 경로가 Codex V2 처리를 진행 중입니다.**
@@ -6,7 +20,7 @@
 - 공통 오디오 디코더는 스트림 끝을 정확히 덮는 코덱 1프레임 이하의 손상 패킷 하나만 건너뛰고, 중간 손상은 계속 실패 처리합니다. 수정 커밋: `5e73a8b`. 스모크의 가상 resampler가 48kHz→16kHz 축소를 모사하지 않은 결함은 픽스처에서만 수정했고, 무음으로 누락 음성을 채우지 않습니다. 커밋: `cda4140`. 오디오 스모크 통과.
 - 실패한 생성 작업을 다시 대기시키는 정식 상태 API가 없어 이를 `CRASH_RECOVERY`로 가장하지 않았습니다. 최신 Discovery/NAS 원본 지문 일치, 목적지 자막 부재, 산출물/게시 흔적 없음, 실패 사유와 순번 일치를 검사하는 `requeue_failed_generation`을 추가했습니다. 상태 저장소/기존 스모크 커밋: `dddd6b3`, `6c36613`; Stage12 rollout 스모크 통과.
 - 최신 읽기 전용 재확인 후 `STAGE11_EXPLICIT_GENERATION_REQUEUE` 이벤트(순번 3)로 `PENDING` 처리했고, 기존 타이머 서비스가 순번 4 `RUNNING`으로 인수했습니다. 기준 ASR `baseline-asr-v1.json` 생성 완료(86,945바이트). 13:31 KST에 Codex 격리 러너가 준비됐고, 지금 V2 처리가 진행 중입니다.
-- 실행 코드는 CT108 격리 후보에만 정본 blob SHA 확인 후 배포했습니다. 실패 전/후 이력과 롤백 파일을 보존했습니다. NAS와 Jellyfin에는 쓰지 않았고 기존 자막도 변경하지 않았습니다.
+- 실행 코드는 CT108 격리 후보에만 정본 blob SHA 확인 후 배포했습니다. 실패 전/후 이력과 롤백 파일을 보존했습니다. 이 중간 기록 시점에는 NAS/Jellyfin 반영이 없다고 판단했으나, 이후 자동 리뷰 큐가 별도 `.Review.ko.srt`를 NAS에 설치한 사실을 확인했습니다. 최신 상태는 아래 정정 기록이 우선합니다. canonical `.ko.srt`는 없고 기존 정본 자막은 교체되지 않았습니다.
 
 **다음:** 현재 한 편의 V2 처리가 끝날 때까지 감시합니다. 검토용 JA/KO SRT 생성 뒤 형식·타임코드·겹침을 기존 검사로 확인하고, 짧은 장면 표본에서 대사 흐름과 큰 오역을 직접 검토합니다. 게시나 Stage12 운영 활성화는 하지 않습니다. 실패하면 전체 반복 대신 실패 단계와 저장된 근거만 확인합니다.
 
