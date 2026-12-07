@@ -1,3 +1,17 @@
+## 2026-12-07 KST — START-649 자동 생성 재개 진행 중
+
+**START-649 한 편만 사용자 승인으로 재시도 중입니다. HODV-22112는 보류 상태 그대로이며 다시 실행하지 않았습니다. 현재 기준 ASR은 저장됐고, 기존 Stage11 systemd 경로가 Codex V2 처리를 진행 중입니다.**
+
+- 최초 실행은 Whisper나 Codex 문제가 아니라 AAC 스트림의 마지막 21.3ms 패킷에서 PyAV `InvalidDataError`가 발생해 기준 ASR 저장 전에 끝났습니다. 유효한 앞부분 112,270 프레임은 읽혔고 SRT는 생성되지 않았습니다. 당시 실패를 `FAILED_RETRYABLE` 순번 2로 보존했습니다.
+- 공통 오디오 디코더는 스트림 끝을 정확히 덮는 코덱 1프레임 이하의 손상 패킷 하나만 건너뛰고, 중간 손상은 계속 실패 처리합니다. 수정 커밋: `5e73a8b`. 스모크의 가상 resampler가 48kHz→16kHz 축소를 모사하지 않은 결함은 픽스처에서만 수정했고, 무음으로 누락 음성을 채우지 않습니다. 커밋: `cda4140`. 오디오 스모크 통과.
+- 실패한 생성 작업을 다시 대기시키는 정식 상태 API가 없어 이를 `CRASH_RECOVERY`로 가장하지 않았습니다. 최신 Discovery/NAS 원본 지문 일치, 목적지 자막 부재, 산출물/게시 흔적 없음, 실패 사유와 순번 일치를 검사하는 `requeue_failed_generation`을 추가했습니다. 상태 저장소/기존 스모크 커밋: `dddd6b3`, `6c36613`; Stage12 rollout 스모크 통과.
+- 최신 읽기 전용 재확인 후 `STAGE11_EXPLICIT_GENERATION_REQUEUE` 이벤트(순번 3)로 `PENDING` 처리했고, 기존 타이머 서비스가 순번 4 `RUNNING`으로 인수했습니다. 기준 ASR `baseline-asr-v1.json` 생성 완료(86,945바이트). 13:31 KST에 Codex 격리 러너가 준비됐고, 지금 V2 처리가 진행 중입니다.
+- 실행 코드는 CT108 격리 후보에만 정본 blob SHA 확인 후 배포했습니다. 실패 전/후 이력과 롤백 파일을 보존했습니다. NAS와 Jellyfin에는 쓰지 않았고 기존 자막도 변경하지 않았습니다.
+
+**다음:** 현재 한 편의 V2 처리가 끝날 때까지 감시합니다. 검토용 JA/KO SRT 생성 뒤 형식·타임코드·겹침을 기존 검사로 확인하고, 짧은 장면 표본에서 대사 흐름과 큰 오역을 직접 검토합니다. 게시나 Stage12 운영 활성화는 하지 않습니다. 실패하면 전체 반복 대신 실패 단계와 저장된 근거만 확인합니다.
+
+---
+
 ## 2026-12-07 KST — next one-title admission blocked by dialogue evidence
 
 **No title was admitted and no ASR/translation was started. HODV-22112 remains untouched and held.**
