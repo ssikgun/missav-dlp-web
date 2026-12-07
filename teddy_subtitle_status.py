@@ -106,6 +106,18 @@ def _read_heartbeat(path, *, now_epoch):
     }
 
 
+def load_review_queue_summary(path):
+    """Read the public counters without exposing private queue paths."""
+    try:
+        payload = json.loads(Path(path).read_text(encoding="utf-8"))
+        keys = ("pending", "running", "visible", "generated", "held")
+        if any(type(payload[key]) is not int or payload[key] < 0 for key in keys):
+            return None
+        return {key: payload[key] for key in keys}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
 def build_status_snapshot(
     *,
     state_path=DEFAULT_STATE_PATH,
@@ -247,6 +259,9 @@ def build_status_snapshot(
 
     return {
         "status": overall_status,
+        "review_queue": load_review_queue_summary(
+            Path(heartbeat_path).with_name("review-queue-status.json")
+        ),
         "current_dvd_id": current_dvd_id,
         "progress": progress,
         "counts": counts,
