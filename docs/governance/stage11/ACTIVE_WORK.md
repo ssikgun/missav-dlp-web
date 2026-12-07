@@ -1,4 +1,4 @@
-## 2026-12-07 KST — START-649 생성 결과 및 자동 리뷰 설치 정정
+## 2026-12-07 KST — START-649 생성 결과 및 Jellyfin 리뷰 인식 완료
 
 **정정/현재 상태:** START-649의 Stage11 생성은 완료됐습니다. 상태는 `GENERATED` 순번 5, 사유 `PRIVATE_PROVISIONAL_SRT_READY`입니다. 검토용 SRT 두 파일은 비공개 작업 경로에 있습니다. HODV-22112는 계속 보류이며 재실행하지 않았습니다.
 
@@ -6,9 +6,9 @@
 - 첫 실행은 AAC 마지막 패킷 오류로 기준 ASR 저장 전 끝났습니다. 명시적 재대기 후 기준 ASR(86,945바이트)을 만들고 기존 Stage11 timer/systemd→격리 Codex CLI 경로로 이어갔습니다. Hermes/로컬 LLM은 사용하지 않았습니다.
 - 일본어·한국어 SRT는 각 165큐이며 타임코드가 일치하고 겹침은 각각 0입니다. 저장된 파일 SHA-256은 rollout 상태의 파일 해시와 일치합니다. proof는 `provisional_trial_only=true`, `stage12_publish_eligible=false`, 미확정 불확실성 13건, 번역 후 음성 확인 요청 2건을 기록합니다. 따라서 이는 검토용 provisional 생성이지 품질 PASS가 아닙니다.
 - Codex CLI는 호출당 120초 한도였습니다. `CODEX_TIMEOUT` 3건을 기존 분할 정책으로 해당 배치만 나눠 이어갔고, 완료 영수증/중간 산출물은 보존했습니다. 전체 작품을 다시 실행하지 않았습니다.
-- **예상하지 못한 기존 서비스 부작용:** `durable_tick`의 `drain_private_review_queue`가 provisional 결과를 리뷰 트랙으로 NAS에 설치했습니다. `START/START-649/START-649.Review.ko.srt`, 11,154바이트, SHA-256 `2b892c13dadab259494db519eee21b91e812dd19e155352694b6b79467951fb`. Jellyfin 가시성은 `PENDING_JELLYFIN_VISIBILITY`였고 확인 대기를 중단했습니다. canonical `START-649.ko.srt`는 여전히 없으며 기존 자막은 교체되지 않았습니다. 이 리뷰 트랙을 임의로 삭제하지 않았습니다.
-- 실행 중인 서비스는 Jellyfin 확인 대기 중 중지했고, systemd 실패 표시만 초기화했습니다. 타이머는 활성 상태를 유지합니다. 대기열은 PENDING=0, RUNNING=0, START-649=GENERATED입니다. 다운로더 현황판 JSON도 대기열 계산과 일치합니다(visible=4, generated=2, pending=0, running=0, held=0); START-649은 Jellyfin 미가시 generated에 포함됩니다.
-- 후속 결정은 START-649 리뷰 트랙의 보존 여부와 자동 리뷰 설치를 향후에도 기본으로 허용할지입니다. 삭제나 Jellyfin 쓰기는 별도 승인 전 하지 않습니다.
+- **리뷰 트랙 설치 및 인식:** `durable_tick`의 `drain_private_review_queue`가 provisional 결과를 NAS 리뷰 트랙으로 설치했습니다. 경로는 `START/START-649/START-649.Review.ko.srt`, 11,154바이트, SHA-256 `2b892c13dadab259494db519eee21b91e812dd19e1553526946b1b79467951fb`입니다. 첫 Jellyfin 확인에서 인식 갱신이 필요해 START-649 항목만 새로고침했습니다. 사용자가 리뷰 트랙 보존과 한 편 인식 확인을 승인한 뒤, 재확인 결과는 `external_visible=true`, `subtitle_language=kor`, `subtitle_codec=subrip`, `refresh_required=false`, `refresh_method=NONE_ALREADY_VISIBLE`입니다. NAS 리뷰 파일은 같은 크기와 지문으로 유지됐고 정본 `START/START-649/START-649.ko.srt`는 없습니다. 기존 자막은 교체되지 않았습니다.
+- 첫 가시성 확인 대기 때 `teddy-subtitle-v2.service`를 중지했고 systemd 실패 표시를 초기화했습니다. `teddy-subtitle-v2.timer`는 계속 활성 상태입니다. 이번 재개 확인 시 service는 `inactive`, timer는 `active`였습니다. 대기열은 PENDING=0, RUNNING=0, START-649=`GENERATED`/`destination_relative=None`이며 HODV-22112는 `UNRESOLVED` 그대로입니다. 기존 상태 내보내기를 실행해 다운로더 현황판 JSON을 `visible=5, generated=1, pending=0, running=0, held=0`으로 갱신했습니다.
+- 사용자는 START-649 리뷰 트랙 보존과 해당 한 편의 Jellyfin 인식 확인을 승인했습니다. 이 결과는 provisional 리뷰 트랙이며 Stage12 게시 판정이 아닙니다. proof의 미확정 불확실성 13건과 번역 후 음성 확인 요청 2건을 검토한 뒤 정본 자막 승격 여부를 판단합니다. HODV-22112는 보류 상태로 유지하며 재실행하지 않았습니다.
 
 ---
 
