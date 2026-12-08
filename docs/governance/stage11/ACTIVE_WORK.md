@@ -1,3 +1,17 @@
+## 2026-12-08 KST — CAWB-039 saved-evidence 재개 결과 (보류 유지)
+
+**S11-MVP001 / IN_PROGRESS.**
+
+- 정본의 Codex runner 소스에 있는 `isolated-supervisor` 경로를 사용했습니다. 기본 `/run/stage11-codex/runner.sock`과 `stage11-codex-runner.service`는 설치되어 있지 않았습니다. 인증된 전용 `s11-codex-trial` 계정의 Codex CLI 0.172.0으로 일회성 격리 runner만 실행한 뒤 socket을 정리했습니다. 영구 서비스·정상 runner 설치나 계정 인증 변경은 없었습니다.
+- 원본 correction04와 queue를 보존하고 새 사설 실행본 `/var/tmp/s11-cawb039-revision-20261208-correction05-runner-recovery`를 만들었습니다. 114/128 Codex 시도가 이미 사용되어 이번 실행 상한은 14회·1,800초였습니다. 출력은 `PRIVATE_CONTINUATION_READY`로 끝났습니다.
+- 이 실행은 저장 영수증과 기존 targeted evidence를 재사용했습니다. 실제 신규 Codex 호출 0회, Whisper 요청 0회였습니다(VM122 읽기 전용 preflight PASS). JA/KO 검토 SRT는 각 838개이며 앞선 출력과 동일한 SHA-256을 가집니다: JA `dcdc2dfffb4287081a8b7f111c19a9fc6410b69d54b846ccf6bb004bc34f15cf`, KO `b08f53b875056ff80393568ddc5afdaa77208860650f83bb51ad7545bdc199d3`.
+- 품질 상태는 변하지 않았습니다: 미확정 41건, 후속 음성 근거 요청 6건, `stage12_publish_eligible=false`. 사설 queue의 CAWB-039는 계속 `UNRESOLVED`입니다.
+- 원인: V2-D는 후속 불확실 큐의 원본 source ID가 기존 targeted evidence에 포함되면 같은 근거를 다시 요청하지 않고 보존합니다. 이번 이어받기는 저장된 결과만 재구성했으며 새 증거를 만들지 않았습니다. 같은 resume를 반복해도 개선되지 않습니다.
+- NAS/Jellyfin 반영·게시, 기존 Review 자막 교체, shared queue 전이, 운영 서비스 변경은 없었습니다. 기존 출력과 queue는 그대로 보존했습니다.
+- 다음 권장 작업은 작품별 예외가 아닌 공통 규칙으로, 이미 확인한 음성 구간이 불충분할 때만 한 번 더 다른 범위의 targeted Whisper 근거를 요청하고 Codex가 재판정하는 bounded second-evidence 경로를 설계하는 것입니다. 새 근거도 불충분하면 미확정으로 남기며, 게시 가능 판정 전까지 기존 Review 자막을 교체하지 않습니다.
+
+---
+
 ## 2026-12-08 KST — bounded held-item correction produced a provisional revision
 
 **S11-MVP001 / IN_PROGRESS.**
