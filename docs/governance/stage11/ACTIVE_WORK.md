@@ -1,3 +1,17 @@
+## 2026-12-08 KST — CT108 exact-source sync 후보 격리 검증 완료
+
+**S11-MVP001 / IN_PROGRESS, 계약 v2.3.1 유지. 운영 적용은 하지 않았습니다.**
+
+- 원격 정본은 `origin/teddy-subtitle-stage11`의 `8c02988c8238aff72b0758969df139fdcbf1f14f`입니다. 테스트 fixture/기대값만 조정한 `cc58728bb527dfcd6e35cbed84963be21cbe2957`은 현재 로컬 후보이며 원격에는 아직 없습니다. 이 커밋은 `teddy_subtitle_status_smoke.py`와 `teddy_subtitle_status_ui_smoke.py`만 변경합니다.
+- `cc58728` 전체 소스를 `git archive`로 묶어 CT108의 `/tmp/stage11-source-sync-candidate-cc58728/repo`에 격리 추출했습니다. 전송 archive SHA-256은 `98a1b0967b2f297de955044a3f90a3faf3a8f5966ed5daae8b241bd3713dbd8e`이며 CT108에서 일치했습니다.
+- 이 정확한 후보 트리에서 기존 다섯 smoke가 통과했습니다: subtitle publisher, Stage12 batch, Stage12 replacement/Review retirement, subtitle status data, status UI. 보강한 것은 status smoke fixture와 UI의 기존 라벨 기대값뿐이며 새 검증 도구나 제품 동작은 추가하지 않았습니다.
+- **런타임 미연결:** CT108 실제 private runner와 설치된 통합 소스는 정본과 여전히 다릅니다. `/etc/systemd/system/teddy-subtitle-v2-status.service`는 generation exporter만 실행하며 `retired` 카운터를 내보내지 않습니다. Review status exporter 실행 경로를 시험하려면 live private queue/`/opt` 출력 경로를 건드리게 되므로 실행하지 않았습니다.
+- source archive는 `/tmp` 격리 후보일 뿐 실제 checkout, 서비스/timer, status 파일, queue, 작품, NAS 또는 Jellyfin에 적용하지 않았습니다. ASR/LLM도 실행하지 않았습니다.
+
+**다음:** `cc58728`을 GitHub 정본에 반영할지 검토한 뒤, 승인된 다음 단계에서만 버전 고정 CT108 후보 checkout에 전체 소스를 설치하고 비운영 상태 exporter 경계를 연결합니다. 실제 service/timer 전환, queue 처리, NAS/Jellyfin 게시에는 별도 운영 승인이 필요합니다.
+
+---
+
 ## 2026-12-08 KST — Stage12 Review retirement 연결 후보 통합
 
 **후보 커밋:** `27af6afcde50f71d725cfb0088fc8d31c3e1634f`. `S11-MVP001` / `IN_PROGRESS`와 계약 v2.3.1은 유지합니다. 이번 단계는 정본 후보와 모의 시험만이며 운영 적용은 아닙니다.

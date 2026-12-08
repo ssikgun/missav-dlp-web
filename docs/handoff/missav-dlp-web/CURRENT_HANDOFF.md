@@ -1,3 +1,15 @@
+## 2026-12-08 KST — CT108 exact-source sync 후보 격리 시험 완료
+
+로컬 후보 `cc58728bb527dfcd6e35cbed84963be21cbe2957`의 전체 정본 소스를 CT108에 별도 경로로 전달·추출했습니다: `/tmp/stage11-source-sync-candidate-cc58728/repo`. 압축물 SHA-256 `98a1b0967b2f297de955044a3f90a3faf3a8f5966ed5daae8b241bd3713dbd8e`가 원격에서 일치했습니다. 이 커밋은 기존 두 status smoke의 fixture와 UI 라벨 기대값만 고쳤고, 제품 코드는 바꾸지 않았습니다.
+
+정확한 추출 트리에서 기존 subtitle publisher, Stage12 batch, Stage12 replacement/Review retirement, status data, status UI smoke 다섯 개가 모두 통과했습니다. 새 검증 도구는 만들지 않았습니다. `cc58728`은 아직 GitHub에 push되지 않았으며, 원격 정본 `origin/teddy-subtitle-stage11`은 `8c02988c8238aff72b0758969df139fdcbf1f14f`입니다.
+
+**운영 미적용:** 임시 후보만 만들었습니다. CT108의 설치된 통합 소스 및 private runner는 정본과 다르고 변경하지 않았습니다. status oneshot은 generation exporter만 실행하며 `retired`를 아직 내보내지 않습니다. live queue를 읽고 `/opt` 상태 파일을 쓰는 Review exporter main은 실행하지 않았습니다. 서비스/timer, queue, 작품, NAS, Jellyfin과 자막은 그대로이며 ASR/LLM 호출도 없었습니다.
+
+다음 권장 단계는 테스트된 `cc58728`과 이 인수인계 갱신을 GitHub 정본에 반영한 뒤, 실제 CT108 설치와 status exporter 연결을 별도 승인 하에 후보 환경에서 준비하는 것입니다. 운영 서비스/timer 전환과 작품 처리는 그 다음의 별도 승인 대상입니다. 세부 SHA·제약은 [Stage11 ACTIVE_WORK](../../governance/stage11/ACTIVE_WORK.md) 최상단을 확인하세요.
+
+---
+
 ## 2026-12-08 KST — Stage12 Review retirement 후보 연결 완료
 
 후보 커밋 `27af6afcde50f71d725cfb0088fc8d31c3e1634f`에 proof-bound Review retirement 연결을 담았습니다. Stage12 신규 최종 게시와 승인된 자막 교체가 정확한 final SHA/크기·원본 지문·Jellyfin 한국어 SubRip 인식을 확인한 뒤에만 최초 `PUBLISHED` receipt가 소유한 `.Review.ko.srt`를 정리합니다. 재호출은 완료된 교체의 final 증거를 다시 확인해 retirement를 이어갑니다. 일반 최종 자막의 no-overwrite/교체 경계는 유지했습니다.
@@ -6,9 +18,9 @@
 
 **운영 미적용:** CT108의 실제 private runner SHA-256 `e0289cb41b9d6414a18bbca13a29c3cf42351b3a3501f83288792805f15f6218`는 그대로입니다. Stage11 Normal Mode도 CT108 SHA `5e885d5a2ef17cc56029e6afecc497aa9854fcdeacc3bfa41d083a9214357e31`과 이 후보 정본 SHA `98aff0ecdcbf7c3db870762ae4f4cd9797066c71c0ce2490f621e81577112e04`가 다릅니다. 비교한 Stage12 batch/replacement/publisher 모듈도 모두 불일치하고 canonical `teddy_discovery_stage12_review_receipts.py`는 CT108에 없습니다. 따라서 정본 dependency를 overlay했을 때만 batch smoke가 통과했으며 source sync 전에는 CT108 적용을 진행하지 않습니다.
 
-현황 exporter 코드도 연결되지 않았습니다. CT108 status oneshot은 generation exporter만 실행하며 `retired`를 집계하지 않고, 별도 Review exporter는 없습니다. status timer는 `active`, generation runner와 status oneshot은 조회 당시 `inactive`였습니다. `systemctl show/cat`, SHA, 파일 내용만 읽었으며 서비스/timer 설정, NAS/Jellyfin, 대기열, 자막과 현황판은 변경하지 않았습니다. 두 로컬 커밋은 worktree에만 있고 GitHub에는 push하지 않았습니다.
+현황 exporter 코드도 연결되지 않았습니다. CT108 status oneshot은 generation exporter만 실행하며 `retired`를 집계하지 않고, 별도 Review exporter는 없습니다. status timer는 `active`, generation runner와 status oneshot은 조회 당시 `inactive`였습니다. `systemctl show/cat`, SHA, 파일 내용만 읽었으며 서비스/timer 설정, NAS/Jellyfin, 대기열, 자막과 현황판은 변경하지 않았습니다. 이 시점 이후 코드·문서 커밋 `27af6af`, `e7554a1`, `8c02988`은 push 완료했습니다. 후속 status smoke 정리 commit `cc58728`은 현재 로컬에만 있습니다.
 
-다음은 전체 정본을 기준으로 CT108 격리 source sync 후보와 `retired` 현황판 연결안을 정리하는 것입니다. 운영 checkout·timer·status exporter 적용과 단일 작품 실행은 별도 승인 단계입니다. 세부 사항과 SHA는 [Stage11 ACTIVE_WORK](../../governance/stage11/ACTIVE_WORK.md) 최상단 기록을 확인하세요.
+이후 전체 정본 기준 CT108 격리 source sync 후보를 만들고 기존 smoke를 실행했습니다. 결과와 원격/로컬 커밋 경계는 최신 인수인계 항목에 있습니다. 운영 checkout·timer·status exporter 적용과 단일 작품 실행은 별도 승인 단계입니다. 세부 사항과 SHA는 [Stage11 ACTIVE_WORK](../../governance/stage11/ACTIVE_WORK.md) 최상단 기록을 확인하세요.
 
 ---
 
