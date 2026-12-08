@@ -1,3 +1,15 @@
+## 2026-12-08 KST — `retired` 현황판 연결 후보 준비 및 실제 웹 이미지 차이
+
+CT108의 비활성 후보 payload는 `/tmp/stage11-retired-dashboard-candidate-9eb7bc1/`에 있습니다. status service/timer, 두 status exporter와 의존 receipt 모듈, 그리고 updated Dashboard API/UI source를 정본에서 복사했고 7개 파일의 SHA-256이 원본과 모두 일치했습니다. 후보 service는 기존 generation exporter 뒤에 `stage11_review_status_export.py`를 실행하도록 연결되어 있습니다.
+
+실제 웹 컨테이너는 `stage11-web-status:ct108-generation-status-20261207` (`sha256:a47034b8759761db2d52f2b0dfc4daa8398d49b137769a089d5371d2486b0ffe`)입니다. 실행 중인 API/UI는 review 대기열 파일과 기존 카운터는 읽지만 `retired`를 읽거나 표시하지 않습니다. 그러므로 실제 화면 갱신에는 exporter 연결과 함께 업데이트된 웹 image도 필요합니다. 설치된 status unit은 generation exporter만 실행하며 timer는 active, oneshot은 조회 당시 inactive였습니다.
+
+후보 파일은 `/tmp`에서만 준비했습니다. 실제 unit/timer, Docker image/container, 웹 코드, 상태 파일, queue와 NAS/Jellyfin은 변경하지 않았고 Review exporter main도 실행하지 않았습니다. 기존 5개 smoke 결과는 동일한 `cc58728` source tree에서 이미 통과했으므로 반복하지 않았습니다. DLSS-001 기록상 기존 one-time image build 권한은 소진되어 새 image build는 아직 하지 않았습니다.
+
+다음 단계는 **기존 웹 image를 base로 API/UI 두 파일만 덮는 no-network candidate image build**를 별도 승인받아 수행하는 것입니다. 그 결과와 status smoke를 확인한 뒤 실제 image 교체와 status unit 변경은 다시 분리해 승인받습니다. 상세 증거와 경로는 [Stage11 ACTIVE_WORK](../../governance/stage11/ACTIVE_WORK.md) 최상단을 확인하세요.
+
+---
+
 ## 2026-12-08 KST — CT108 exact-source sync 후보 격리 시험 완료
 
 로컬 후보 `cc58728bb527dfcd6e35cbed84963be21cbe2957`의 전체 정본 소스를 CT108에 별도 경로로 전달·추출했습니다: `/tmp/stage11-source-sync-candidate-cc58728/repo`. 압축물 SHA-256 `98a1b0967b2f297de955044a3f90a3faf3a8f5966ed5daae8b241bd3713dbd8e`가 원격에서 일치했습니다. 이 커밋은 기존 두 status smoke의 fixture와 UI 라벨 기대값만 고쳤고, 제품 코드는 바꾸지 않았습니다.

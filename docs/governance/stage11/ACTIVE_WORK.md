@@ -1,3 +1,17 @@
+## 2026-12-08 KST — `retired` 현황판 연결 후보 파일 준비, 웹 이미지 공백 확인
+
+**S11-MVP001 / IN_PROGRESS, 계약 v2.3.1 유지. 후보 파일만 준비했으며 운영 적용은 하지 않았습니다.**
+
+- CT108의 `/tmp/stage11-retired-dashboard-candidate-9eb7bc1/` 아래에 비활성 배포 payload와 Dashboard API/UI 후보를 격리 배치했습니다. 기존 exact source tree `/tmp/stage11-source-sync-candidate-cc58728/repo`에서 가져온 generation exporter, `teddy_discovery_stage12_review_receipts.py`, Review status exporter, status service/timer, `teddy_subtitle_status.py`, `teddy-subtitle-status.js`의 SHA-256이 로컬 정본과 일치합니다. 후보 service는 generation exporter 다음에 Review exporter를 `ExecStartPost`로 부릅니다.
+- 실제 웹 컨테이너는 `missav-dlp-web`, image `stage11-web-status:ct108-generation-status-20261207` (`sha256:a47034b8759761db2d52f2b0dfc4daa8398d49b137769a089d5371d2486b0ffe`)입니다. 컨테이너 API는 이미 `review-queue-status.json`을 읽고 UI는 review 카운터를 표시하지만, 실행 중인 두 파일에는 `retired` 필드/표시가 없습니다. 따라서 status exporter만 설치하면 retired 수는 화면에 나타나지 않습니다.
+- 설치된 `/etc/systemd/system/teddy-subtitle-v2-status.service`는 generation exporter만 실행합니다. status timer는 `active`, oneshot service는 조회 당시 `inactive`였습니다. 후보 service/unit은 `/tmp` payload에만 있습니다.
+- 정확한 전체 source tree에서 기존 다섯 smoke가 통과한 결과를 재사용했습니다. 코드 변경은 없어서 반복 실행하지 않았습니다. 후보 웹 image는 빌드하지 않았습니다. DLSS-001 active record의 기존 one-time build window는 이미 소진됐고 새 image build에는 별도 명시 승인이 필요합니다.
+- systemd unit, timer, Docker image/container, runtime status JSON, API/UI 운영 코드, queue, NAS/Jellyfin을 변경하거나 실행하지 않았습니다. `retired` exporter의 `main()`도 hard-coded live queue/status 경로 때문에 호출하지 않았습니다.
+
+**다음:** 우선 제한된 web image candidate build의 명시 승인을 받아야 합니다. 활성 웹 컨테이너가 현재 retired 필드를 모르는 상태이므로 exporter만 운영 설치하지 않습니다. 후보 image build와 기존 status smoke 확인을 통과한 뒤에도 실제 image 교체, status unit 변경/daemon-reload 및 timer 실행은 별도 운영 승인 단계입니다.
+
+---
+
 ## 2026-12-08 KST — CT108 exact-source sync 후보 격리 검증 완료
 
 **S11-MVP001 / IN_PROGRESS, 계약 v2.3.1 유지. 운영 적용은 하지 않았습니다.**
