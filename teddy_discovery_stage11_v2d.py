@@ -3416,10 +3416,12 @@ def translate_ja_master(
             raise V2DError("translation omitted the existing audio-evidence decision field")
         raw = serialize_stateful_result(result)
         if result_path.exists() or result_path.is_symlink():
-            if reuse_only and not result_path.is_symlink() and result_path.read_bytes() == raw:
+            # An exact match is idempotent: invoke has already validated raw
+            # against this package. Keep symlinks and differing bytes fail-closed.
+            if not result_path.is_symlink() and result_path.read_bytes() == raw:
                 reused = parse_stateful_result(raw, package)
                 if any(not isinstance(cue, StatefulCueOutput) for cue in reused.cues):
-                    raise V2DError("resumed translation omitted the audio-evidence decision field")
+                    raise V2DError("translation omitted the existing audio-evidence decision field")
                 return package, reused
             raise V2DError("translation result collision")
         if reuse_only:
