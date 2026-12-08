@@ -1,3 +1,13 @@
+## 2026-12-08 KST — CAWB-039 및 공통 보류 lifecycle
+
+- CAWB-039는 자막이 없는 상태가 아닙니다. JA/KO 검토 SRT 각 838개가 있고 기존 Review 트랙도 게시되어 있습니다. 현재 `UNRESOLVED`는 최종 정확도 미통과를 뜻하며, 새 자막 생성이 진행 중이거나 전체 대기열을 막는다는 뜻은 아닙니다.
+- 현재 근거로 새 모델 호출을 반복하지 않습니다. 41개 source group이 `UNCERTAIN`이고, 후속 6개 번역 검토 항목은 모두 기존 음성 근거가 연결되어 있습니다. 같은 근거를 재사용해도 결과가 같았으므로 CAWB-039는 새 증거 없이 자동 재시도하지 않습니다.
+- 공통 운영 규칙: 자막이 생성되고 안전한 no-overwrite Review 게시 조건을 충족하면 검토본을 제공하고, 최종 미확정 항목은 `correction pending`으로 분리 기록합니다. 이 상태는 다음 작품을 막지 않습니다.
+- 보류 항목은 새 근거, 사용자/사람의 교정, 또는 공통 파이프라인 개선이 생겼을 때만 다시 엽니다. 해당 큐의 근거 기반 targeted correction은 제한된 횟수로 수행하고, 그래도 불확실하면 `human review required`로 남겨 반복 실행을 멈춥니다.
+- 교정본이 나중에 통과하면 기존 검토 트랙을 hash/receipt 확인을 거쳐 새 revision으로 교체하고 이전 revision 이력을 보존합니다. 미확정 자막을 최종 PASS로 둔갑시키지 않습니다.
+
+---
+
 ## 2026-12-08 KST — CAWB-039 evidence refinement: hold without same-source retry
 
 - The six preserved post-translation requests are all `PRESERVED_FOR_TARGETED_REVIEW_WITH_AUDIO_EVIDENCE`, each linked to one source key. CAWB-039 does not lack ASR evidence.
