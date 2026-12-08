@@ -1,3 +1,17 @@
+## 2026-12-08 KST — CAWB-039 runner 재개 인계
+
+**현재 상태: IN_PROGRESS / CAWB-039 UNRESOLVED.**
+
+- 사용한 사설 실행본: `/var/tmp/s11-cawb039-revision-20261208-correction05-runner-recovery`. 원본 correction04 경로와 기존 출력은 보존했습니다.
+- 일회성 Codex 격리 runner는 기존 `stage11_codex_runner.py isolated-supervisor` 코드로 실행 후 종료했고 socket 경로를 정리했습니다. 기본 `stage11-codex-runner.service`와 `/run/stage11-codex/runner.sock`는 설치되어 있지 않습니다. 인증된 `s11-codex-trial` Codex 0.172.0 계정을 사용했습니다. 운영 서비스는 설치·활성화·수정하지 않았습니다.
+- 재개 결과: `PRIVATE_CONTINUATION_READY`, 838 JA / 838 KO. 신규 Codex 0회, targeted Whisper 0회, VM122 read-only preflight PASS. 기존 결과를 재사용해 SRT 해시는 이전 출력과 같습니다. 미확정 41건과 후속 음성 근거 요청 6건은 그대로이며 `stage12_publish_eligible=false`.
+- 이번 재개의 14회/1,800초 허용 실행은 사용 완료됐지만 실제 모델 시도는 0회입니다. private copy의 1회 ledger가 완료되어 같은 실행본을 다시 돌리지 않습니다.
+- 판정: 동일 파이프라인 재실행은 도돌이표입니다. V2-D는 source ID가 이미 targeted evidence에 있으면 반복 요청을 막으므로 불충분한 음성 근거를 넓히거나 대체하는 두 번째 창이 생성되지 않았습니다.
+- 다음 권장: 공통 V2-D 정책으로 `needs_audio_evidence`가 남은 큐에 한해 source ID만으로 완료 처리하지 않고, 기존 근거와 구별되는 대체 targeted window를 최대 1회 선택합니다. 기존 VM122 Whisper transport와 Codex만 사용하고 전체 작품 재생성은 피합니다. 충분한 근거가 없으면 기존처럼 확정 자막에서 제외해 미확정으로 보존합니다. 이를 구현·후보 실행하기 전, 새 음성 요청 범위와 호출/시간 상한을 별도 승인받습니다.
+- 게시/교체, NAS/Jellyfin 변경, 운영 설정 변경은 없습니다. 새 private output도 게시하지 않았습니다.
+
+---
+
 ## 2026-12-08 KST — bounded held-item correction produced a provisional revision
 
 **S11-MVP001 / IN_PROGRESS.**
