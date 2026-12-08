@@ -1,3 +1,16 @@
+## 2026-12-08 KST — retired dashboard 후보 image·Compose 읽기 전용 parity PASS (NO DEPLOY)
+
+**S11-MVP001 / IN_PROGRESS.** 후보 image를 base와 임시 `--network=none --read-only` 검사 컨테이너에서 대조했습니다. 임시 컨테이너는 자동 제거됐고 후보 image는 운영에 올리지 않았습니다.
+
+- templates/static과 주요 runtime Python 31개 파일의 지문을 비교했습니다. 차이는 승인된 세 파일뿐입니다: `/app/teddy_subtitle_status.py`, `/app/templates/teddy-subtitle-status.js`, `/app/templates/index.html`. 세 파일 지문은 격리 후보 source와 모두 일치하고, status CSS 및 보호된 UI/runtime 15개 파일은 동일합니다.
+- Candidate/base image의 User, Env, WorkingDir, Entrypoint, Cmd, ExposedPorts, Volumes, Healthcheck, StopSignal, Shell, Labels와 OS/platform 차이는 없습니다.
+- 컨테이너 Compose label에서 얻은 18개 입력과 environment file이 모두 존재해 effective `docker compose config`를 렌더했습니다. 현재 컨테이너와 image tag, container name, restart, user, working dir, entrypoint/command, ports, mounts, environment, network가 일치합니다. `default` alias를 `missav-dlp-web_default`로 해석한 network parity도 PASS입니다. 가정한 candidate config 변경은 image tag 하나뿐입니다. 입력 fingerprint: `8ae07565a925d82c07e326f429fd29dddab6e8cf80190de2e752061bc2f859a9`.
+- 원래 image tag `stage11-web-status:ct108-generation-status-20261207`와 ID `sha256:a47034b8759761db2d52f2b0dfc4daa8398d49b137769a089d5371d2486b0ffe`가 남아 있습니다. 기본 Compose 입력은 계속 이 원래 image를 가리켜 단일 서비스 old-image 복구 경로가 확인됩니다. 현재 동일 container는 `running`입니다.
+- **Dashboard data 연결 선행 조건:** 기존 status timer는 `active`지만 unit은 generation exporter만 실행합니다. Review exporter와 receipt module은 `/usr/local/libexec`에 없습니다. 정본 unit은 기존 `ExecStartPost` 한 줄만 추가하며 timer 내용은 동일합니다. Review exporter는 SQLite `mode=ro`/`query_only`로 counter를 읽고 허용된 `stage12-runtime/review-queue-status.json`만 기록하도록 설계됐습니다. 실제 실행이나 status JSON write는 하지 않았습니다.
+
+**경계/다음:** parity 확인만 했습니다. 운영 image, systemd unit, status JSON, queue, NAS/Jellyfin은 변경하지 않았고 실제 현황판은 아직 갱신되지 않았습니다. DLSS-001은 후보 promotion 전에 별도 explicit GO를 요구합니다. 다음 운영 묶음은 승인 후 두 review helper 파일 설치, service의 `ExecStartPost` 1줄 적용, 기존 timer를 유지하며 oneshot으로 summary 생성 확인, 그리고 candidate image로 `missav-dlp-web` 단일 서비스만 교체하는 작업입니다.
+
+---
 ## 2026-12-08 KST — retired 현황판 후보 image BUILD=PASS, 기존 운영 컨테이너 복구 (NO DEPLOY)
 
 **S11-MVP001 / IN_PROGRESS, 계약 v2.3.1 유지.** 첫 후보는 현재 운영 이미지의 템플릿에 최신 카운터 마크업이 없어 UI smoke에서 실패했습니다. Teddy가 새 1회 후보 build와 제한된 Downloader 정지·복구를 승인해 원인을 보완한 후보를 빌드했습니다.
@@ -10,7 +23,7 @@
 
 **경계:** 후보 image만 생성했습니다. 운영 image/container, systemd status unit/timer, queue, 작품, NAS/Jellyfin에는 적용하지 않았습니다. 따라서 실제 다운로더 현황판의 `retired` 표시가 갱신된 것은 아닙니다.
 
-**다음:** read-only 후보 image manifest·운영 기준 파일 및 Compose parity를 비교합니다. 결과가 안전하면, 후보 image 적용과 status exporter/service 연결은 별도 운영 GO를 받아 진행합니다.
+**다음:** candidate image/file/Compose parity는 PASS입니다. 실제 반영은 별도 운영 GO 후 후보 image와 Review status exporter를 연결합니다.
 
 ---
 ## 2026-12-08 KST — retired dashboard 후보 image build 실패, 원래 웹 컨테이너 복구
