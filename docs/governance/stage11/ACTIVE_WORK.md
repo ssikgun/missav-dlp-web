@@ -1,3 +1,16 @@
+## 2026-12-08 KST — retired dashboard 후보 image build 실패, 원래 웹 컨테이너 복구
+
+Teddy의 일회 후보 build GO와 조건부 maintenance stop 승인을 받아 no-network 후보 빌드를 한 번 수행했습니다. **후보 image는 생성되지 않았고 재시도하지 않았습니다.**
+
+- 사전 gate: persistent task 0, busy/pending 0, fresh retry 0, MP4 queue 0; host에 다른 build/FFmpeg 프로세스 없고 BuildKit 기록도 진행 중 작업이 없었습니다. 공유 filesystem 가용 공간 39,498,346,496 B, 설정 reserve 약 4.90 GiB, 보수적 build budget 12 GiB; 가용 메모리 4.10 GB로 3 GiB 최소값을 넘었습니다. Docker root와 Downloader work는 같은 `/dev/loop4`입니다.
+- 동일한 원래 container `b71d1f779baad063a7de2803623f2d545e012b947788d870563585c564530c9a`만 정지했습니다. Base image `sha256:a47034b8759761db2d52f2b0dfc4daa8398d49b137769a089d5371d2486b0ffe`를 사용했고 `--pull=false --network=none`으로 한 번 빌드했습니다. BuildKit ID `9nam960ezwsms2aalsfj8f5yt`은 terminal `Error`, build log는 CT108 `/tmp/stage11-retired-dashboard-candidate-9eb7bc1/candidate-build.log`에 있습니다.
+- `SUBTITLE_STATUS_SMOKE=PASS`. 기존 UI smoke는 `templates/index.html`에서 `id="subtitle-count-generated"`를 찾지 못해 실패했습니다. 현재 운영 image는 API/UI의 기존 review 카운터까지는 있지만 최신 panel markup이 없으므로 API/JS 두 파일만 복사해서는 충분하지 않습니다. 후보 tag `stage11-web-status:retired-candidate-5b82701-20261208`는 없습니다.
+- 실패 종료와 충분한 disk 여유, task/MP4 0, build 프로세스 부재를 재확인한 뒤 **같은 원래 container ID와 같은 원래 image로 재시작**했습니다. 후속 확인: container `running`, Python/SpoofDPI 프로세스 정상, `http://127.0.0.1:58000/` GET은 HTTP 302. 서비스 정의·timer, image, 상태 파일, queue, NAS/Jellyfin은 교체·변경하지 않았습니다.
+
+**다음:** 이 단일 후보 build 승인과 시도는 소진됐습니다. 다음 후보는 정본 `templates/index.html`과 필요 시 `templates/teddy-subtitle-status.css`까지 포함해 기존 두 status smoke를 먼저 통과시킨 뒤, 새로운 명시적 build GO를 받아야 합니다. 운영 image 교체와 status exporter unit 설치는 별도 승인입니다.
+
+---
+
 ## 2026-12-08 KST — 후보 웹 이미지 fresh GO 수령, maintenance gate 미승인
 
 Teddy가 현재 웹 image를 base로 Dashboard API/UI 두 파일만 바꾸는 격리 후보 이미지 빌드에 `응`으로 승인했습니다. 승인 범위는 no-network candidate build와 기존 status smoke이며, 운영 image 교체는 아닙니다.

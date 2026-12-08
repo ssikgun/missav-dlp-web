@@ -1,3 +1,15 @@
+## 2026-12-08 KST — retired dashboard image 후보 실패 및 운영 복구 완료
+
+Teddy가 승인한 일회 no-network candidate build를 실행했습니다. 사전 gate에서 task/busy/retry 기록 0, MP4 queue 0, 다른 build/FFmpeg 프로세스 없음, 가용 disk 39,498,346,496 B(기본 reserve+12 GiB budget 이후 여유 약 19.9 GiB), 가용 메모리 4.10 GB를 확인했습니다. 같은 `/dev/loop4`에 Docker root와 Downloader work가 있습니다. 원래 `missav-dlp-web` container만 잠시 정지하고 기존 local base `sha256:a47034b8759761db2d52f2b0dfc4daa8398d49b137769a089d5371d2486b0ffe`에서 `--pull=false --network=none` 빌드를 한 번 수행했습니다.
+
+BuildKit `9nam960ezwsms2aalsfj8f5yt`는 0.7초 뒤 `Error`로 종료했습니다. API status smoke는 통과했고 UI smoke는 실제 base image의 `templates/index.html`에 `id="subtitle-count-generated"`가 없어 실패했습니다. 두 API/UI 파일만 교체하는 범위로는 현재 HTML shell과 맞지 않습니다. 후보 tag는 생성되지 않았고 log는 `/tmp/stage11-retired-dashboard-candidate-9eb7bc1/candidate-build.log`에 보관했습니다. 재시도하지 않았습니다.
+
+daemon 종료·작업 상태·disk를 확인한 뒤 동일 container ID `b71d1f779baad063a7de2803623f2d545e012b947788d870563585c564530c9a`와 동일 image로 복구했습니다. 현재 `running`; Python/SpoofDPI 프로세스가 있고 GET `/`은 HTTP 302입니다. 운영 image, service/timer, dashboard status JSON, queue, NAS/Jellyfin은 변경되지 않았습니다.
+
+다음 후보는 정본 `templates/index.html`과 필요한 status CSS까지 포함해 기존 status smoke를 통과시킨 후 새 build GO를 받아야 합니다. 실제 image promotion 및 `retired` exporter systemd 연결은 별도 단계입니다. 세부 근거는 [Stage11 ACTIVE_WORK](../../governance/stage11/ACTIVE_WORK.md) 최상단을 확인하세요.
+
+---
+
 ## 2026-12-08 KST — 후보 image build 승인 수령, maintenance 중단 범위 대기
 
 Teddy가 현 `stage11-web-status:ct108-generation-status-20261207` image를 base로 API/UI 두 파일만 교체하는 no-network 후보 빌드와 기존 status smoke를 승인했습니다. 그러나 DLSS-001 v1.0.4는 모든 Docker image 빌드 동안 Downloader 단독 정지와, daemon-side 완료를 확인한 뒤 같은 원래 컨테이너를 다시 시작하는 절차를 요구합니다. 앞서 합의한 후보 작업 범위에는 컨테이너 기동/재생성 및 운영 전환이 포함되지 않았으므로 빌드하지 않았고 live `missav-dlp-web`은 건드리지 않았습니다.
