@@ -1,3 +1,12 @@
+## 2026-12-08 KST — DLSS-001 candidate content and Compose parity PASS (NO DEPLOY)
+
+- Read-only image inspection found exactly the three intended file changes (status API, JS, status panel template); exact staged hashes matched. Status CSS and 15 protected UI/runtime files were unchanged. Candidate/base runtime config and platform fields were identical.
+- All 18 labeled Compose files and environment file were present and rendered. Effective current runtime parity passed for image/name/restart/user/workdir/entrypoint/command/ports/mounts/environment/network; hypothetical override changes only the image. The original configured image tag and digest remain the default rollback target. Original container ID is still running.
+- Timer is active, but installed oneshot still runs only the generation exporter. Review exporter and its receipt module are absent; canonical unit adds only one `ExecStartPost`, and canonical timer is semantically identical. No exporter, unit, service, status JSON, queue, container, image, media or protected data was changed during this audit.
+
+Candidate promotion is **not authorized** by the consumed build GO. The next production action requires a separate explicit GO for the bounded dashboard activation: install the two read-only review helpers, add `ExecStartPost`, run the existing status oneshot once, and recreate only the web service using the candidate image. Keep the timer and Compose mounts/environment/network unchanged; verify web HTTP and summary JSON, with the original image as rollback target.
+
+---
 ## 2026-12-08 KST — DLSS-001 Stage11 retired dashboard candidate BUILD=PASS; original restored (NO DEPLOY)
 
 Teddy gave a fresh, one-time GO after the earlier dashboard candidate failed its existing UI smoke, including a short stop/restart of only `missav-dlp-web`. This was an image-derived build-only attempt; no promotion was authorized.
@@ -7,7 +16,7 @@ Teddy gave a fresh, one-time GO after the earlier dashboard candidate failed its
 - Both existing status smokes passed in the build (`SUBTITLE_STATUS_SMOKE=PASS`, `SUBTITLE_STATUS_UI_SMOKE=PASS`); BuildKit record `r4tgwq51sbfii2u5u8239aidu` is `Completed`. The build log showed the pinned local base digest and cached FROM, with no pull step; this does not prove that no registry metadata request occurred.
 - Original runtime restoration verified: same container/image, status `running`, Python and SpoofDPI processes present, host port 58000 GET returned 302 after startup. No image promotion, Compose recreation, service/timer change, queue/job/media/NAS/Jellyfin change, or prune.
 
-**Boundary:** The single retry GO is consumed. Candidate image exists for read-only review. Any candidate deployment or status exporter/systemd timer connection requires a separate explicit GO after the post-build image/Compose parity review.
+**Boundary:** Candidate image and effective Compose parity review passed, but the single retry GO remains consumed. Candidate deployment and status exporter/systemd integration require a new explicit GO. Current container/image remain live and unchanged.
 
 ---
 # Downloader shared-storage admission safety — active work
