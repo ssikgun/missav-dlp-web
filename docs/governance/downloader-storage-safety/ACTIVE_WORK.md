@@ -1,3 +1,15 @@
+## 2026-12-08 KST — DLSS-001 Stage11 retired dashboard candidate BUILD=PASS; original restored (NO DEPLOY)
+
+Teddy gave a fresh, one-time GO after the earlier dashboard candidate failed its existing UI smoke, including a short stop/restart of only `missav-dlp-web`. This was an image-derived build-only attempt; no promotion was authorized.
+
+- Pre-stop and post-build idle checks: persistent tasks 0, MP4 queue JSON 0, fresh retry records 0, no active build/FFmpeg/yt-dlp process. Four historical MP4 staging files in `.teddy-mp4-queue` were preserved. `/opt/missav-dlp-web/work` and `/var/lib/docker` share `/dev/loop4`; free space 39,499,186,176 B, reserve 5,254,478,438 B, plus 12 GiB build allowance left 21,359,805,850 B (about 19.9 GiB) beyond both. `MemAvailable` stayed above 3 GiB.
+- Local base `stage11-web-status:ct108-generation-status-20261207` matched the running image `sha256:a47034b8759761db2d52f2b0dfc4daa8398d49b137769a089d5371d2486b0ffe`. Only the exact old container ID was stopped and explicitly restarted. Candidate tag `stage11-web-status:retired-candidate-8c02988-20261208-r2`, candidate image `sha256:5a15f884226949d1532ea53faa05410b5f2c3e6e2fe5b0574c48f8894490a801`.
+- Both existing status smokes passed in the build (`SUBTITLE_STATUS_SMOKE=PASS`, `SUBTITLE_STATUS_UI_SMOKE=PASS`); BuildKit record `r4tgwq51sbfii2u5u8239aidu` is `Completed`. The build log showed the pinned local base digest and cached FROM, with no pull step; this does not prove that no registry metadata request occurred.
+- Original runtime restoration verified: same container/image, status `running`, Python and SpoofDPI processes present, host port 58000 GET returned 302 after startup. No image promotion, Compose recreation, service/timer change, queue/job/media/NAS/Jellyfin change, or prune.
+
+**Boundary:** The single retry GO is consumed. Candidate image exists for read-only review. Any candidate deployment or status exporter/systemd timer connection requires a separate explicit GO after the post-build image/Compose parity review.
+
+---
 # Downloader shared-storage admission safety — active work
 
 ## 2026-12-08 — Stage11 dashboard one-time candidate image BUILD=FAIL; original restored
