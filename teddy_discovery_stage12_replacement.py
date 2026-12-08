@@ -129,9 +129,40 @@ class ReplacementPreflight:
 
 
 class Stage12Replacement:
-    def __init__(self, store, *, current_record, nas, jellyfin_recognizer):
+    def __init__(self, store, *, current_record, nas, jellyfin_recognizer,
+                 review_retirement=None):
+        if review_retirement is not None and not callable(review_retirement):
+            raise ReplacementError('review retirement must be callable')
         self.store, self.current_record, self.nas = store, current_record, nas
         self.jellyfin_recognizer = jellyfin_recognizer
+        self.review_retirement = review_retirement
+
+    def _retire_review_after_final(self, dvd_id, checked, plan, recognition):
+        if self.review_retirement is None:
+            return 'NOT_CONFIGURED'
+        try:
+            original = self.store.read_replacement_original(dvd_id)
+            if not original.report_path or not original.report_sha256:
+                return 'NO_PROOF_BOUND_REVIEW_RECEIPT'
+            outcome = self.review_retirement(
+                output=Path(original.report_path).parent,
+                dvd_id=dvd_id,
+                proof_sha256=original.report_sha256,
+                video=checked.video,
+                source_size_bytes=plan['source_fingerprint']['source_size_bytes'],
+                source_mtime_ns=plan['source_fingerprint']['source_mtime_ns'],
+                final_evidence={
+                    'target_relative': plan['destination_relative'],
+                    'sha256': plan['new_sha256'],
+                    'byte_size': checked.artifact.byte_size,
+                    'source_size_bytes': plan['source_fingerprint']['source_size_bytes'],
+                    'source_mtime_ns': plan['source_fingerprint']['source_mtime_ns'],
+                },
+                final_recognition=recognition,
+            )
+            return outcome if type(outcome) is str else 'PENDING_INVALID_RESULT'
+        except Exception as error:
+            return 'PENDING_' + type(error).__name__
 
     def preflight(self, dvd_id, *, expected_old_sha256, expected_new_sha256,
                   candidate_root, authorization):
@@ -228,7 +259,36 @@ class Stage12Replacement:
             last = checked.previous_event
             backup = _backup_from_event(plan, last) if last is not None else None
             if last and last['phase'] == 'COMPLETED':
-                return last
+                if self.review_retirement is None:
+                    return last
+                try:
+                    if checked.witness.sha256 != plan['new_sha256']:
+                        raise ReplacementError('completed NAS SHA differs')
+                    recognition = self.jellyfin_recognizer(
+                        dvd_id, checked.video, plan['destination_relative'])
+                    if type(recognition) is not Stage12JellyfinRecognition:
+                        raise ReplacementError('invalid completed Jellyfin recognition')
+                    recognition.__post_init__()
+                    evidence = Stage12PublicationReconciliationEvidence(
+                        plan['destination_relative'], plan['new_sha256'],
+                        recognition.item_id, recognition.item_path,
+                        recognition.subtitle_path, recognition.subtitle_language,
+                        recognition.subtitle_codec, recognition.external_visible, True)
+                    from dataclasses import replace
+                    original = self.store.read_replacement_original(dvd_id)
+                    _validate_reconciliation_evidence(
+                        replace(original, artifact_sha256=plan['new_sha256']), evidence)
+                    current_record = self.current_record(dvd_id)
+                    current_record.__post_init__()
+                    if (current_record.dvd_id != dvd_id
+                            or any(getattr(current_record, key) != plan['source_fingerprint'][key]
+                                   for key in FINGERPRINT_FIELDS)):
+                        raise ReplacementError('completed source fingerprint changed')
+                except Exception as error:
+                    raise ReplacementError('completed replacement could not be reverified') from error
+                outcome = self._retire_review_after_final(
+                    dvd_id, checked, plan, recognition)
+                return {**last, 'review_retirement': outcome}
             sequence = len(self.store.replacement_history(dvd_id))
             def append(phase, **evidence):
                 nonlocal sequence,last
@@ -303,5 +363,10 @@ class Stage12Replacement:
                 if last['phase'] != 'FAILED_TERMINAL':
                     append('FAILED_RETRYABLE',nas_sha256=plan['new_sha256'],**(backup or {}))
                 raise ReplacementError('Jellyfin replacement verification pending') from error
-            return append('COMPLETED',nas_sha256=plan['new_sha256'],
-                          jellyfin_evidence=evidence,**(backup or {}))
+            completed = append('COMPLETED',nas_sha256=plan['new_sha256'],
+                               jellyfin_evidence=evidence,**(backup or {}))
+            if self.review_retirement is None:
+                return completed
+            outcome = self._retire_review_after_final(
+                dvd_id, checked, plan, recognition)
+            return {**completed, 'review_retirement': outcome}

@@ -144,13 +144,14 @@ def _validate_result_target(value: object) -> str:
             or part.startswith(".")
             for part in path.parts
         )
-        or not value.endswith(".ko.srt")
+        or not (value.endswith(".ko.srt") or value.endswith(".Review.ko.srt"))
     ):
         raise SubtitlePublishValidationError(
             "target_relative is not a canonical Korean subtitle path"
         )
 
-    dvd_id = path.name[: -len(".ko.srt")]
+    suffix = ".Review.ko.srt" if path.name.endswith(".Review.ko.srt") else ".ko.srt"
+    dvd_id = path.name[: -len(suffix)]
     if (
         not dvd_id
         or path.parts[1] != dvd_id
@@ -158,7 +159,7 @@ def _validate_result_target(value: object) -> str:
         or path.parts[0] != dvd_id.rsplit("-", 1)[0]
     ):
         raise SubtitlePublishValidationError(
-            "target_relative does not match DVD-ID.ko.srt"
+            "target_relative does not match a canonical DVD-ID Korean subtitle"
         )
 
     return value
@@ -493,13 +494,26 @@ if not dvd_id or "-" not in dvd_id:
 
 family = dvd_id.rsplit("-", 1)[0]
 
+review_source = None
+if len(sys.argv) == 8:
+    try:
+        review_source = (int(sys.argv[6]), int(sys.argv[7]))
+    except ValueError:
+        protocol_failure("INVALID_TARGET")
+    if review_source[0] <= 0 or review_source[1] < 0:
+        protocol_failure("INVALID_TARGET")
+elif len(sys.argv) != 6:
+    protocol_failure("INVALID_TARGET")
+
+suffix = ".Review.ko.srt" if review_source is not None else ".ko.srt"
+
 if (
     not family
     or video_parts != [family, dvd_id, video_parts[-1]]
     or video_parts[-1][:-len(os.path.splitext(video_parts[-1])[1])]
     != dvd_id
     or os.path.splitext(video_parts[-1])[1].lower() not in VIDEO_EXTENSIONS
-    or target_parts != [family, dvd_id, dvd_id + ".ko.srt"]
+    or target_parts != [family, dvd_id, dvd_id + suffix]
 ):
     protocol_failure("INVALID_TARGET")
 
@@ -533,6 +547,9 @@ if not inside:
 video_stat = os.lstat(video)
 if stat.S_ISLNK(video_stat.st_mode) or not stat.S_ISREG(video_stat.st_mode):
     protocol_failure("UNSAFE_TARGET")
+
+if review_source is not None and (video_stat.st_size, video_stat.st_mtime_ns) != review_source:
+    protocol_failure("INVALID_TARGET")
 
 parent = os.path.dirname(video)
 target = os.path.join(parent, target_parts[-1])
@@ -825,6 +842,20 @@ class SubtitleSSHMutator:
                     "target_relative does not equal the frozen KO target"
                 )
 
+        return self._publish(validated_video, artifact, expected_target)
+
+    def publish_korean_review_srt(self, *, canonical_video, artifact, source_size, source_mtime_ns):
+        """Add a separately named review track with a pinned media fingerprint."""
+        video = _validated_canonical_video(canonical_video)
+        if (type(source_size) is not int or source_size <= 0
+                or type(source_mtime_ns) is not int or source_mtime_ns < 0):
+            raise SubtitlePublishValidationError("invalid review source fingerprint")
+        target = derive_target_ko_relative(video).removesuffix(".ko.srt") + ".Review.ko.srt"
+        _validate_result_target(target)
+        return self._publish(video, artifact, target, (source_size, source_mtime_ns))
+
+    def _publish(self, validated_video, artifact, expected_target, review_source=()):
+
         validated = _validated_artifact(artifact)
         if validated is None:
             return SubtitlePublishResult(
@@ -849,6 +880,7 @@ class SubtitleSSHMutator:
                     expected_target,
                     expected_size,
                     expected_sha,
+                    *review_source,
                 )
             )
         )

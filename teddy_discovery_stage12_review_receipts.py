@@ -366,6 +366,101 @@ def mark_review_retired(output: str | Path, *, dvd_id: str,
     return _immutable_json(path, marker)
 
 
+def retire_review_after_final(
+    output: str | Path, *, dvd_id: str, proof_sha256: str, video: object,
+    source_size_bytes: int, source_mtime_ns: int, final_evidence: dict,
+    final_recognition: object, review_remover,
+) -> str:
+    """Remove one owned visible Review sidecar after a verified final publish.
+
+    Stage12 supplies evidence it already read back from the canonical final
+    path. ``review_remover`` must independently verify the bound source,
+    final and Review bytes at the NAS boundary before unlinking only the exact
+    Review target. The retirement marker is created only after that operation
+    confirms REMOVED or ALREADY_ABSENT.
+    """
+    from teddy_discovery_jellyfin import jellyfin_media_path
+    from teddy_discovery_subtitle import derive_target_ko_relative
+
+    if (not callable(review_remover)
+            or getattr(video, "dvd_id", None) != dvd_id
+            or type(source_size_bytes) is not int or source_size_bytes <= 0
+            or type(source_mtime_ns) is not int or source_mtime_ns < 0):
+        raise ReviewReceiptError("final retirement identity is invalid")
+
+    state = review_track_state(output, dvd_id=dvd_id, proof_sha256=proof_sha256)
+    if state == REVIEW_TRACK_RETIRED:
+        return REVIEW_TRACK_RETIRED
+    if state == "REVIEW_TRACK_VISIBLE_LEGACY":
+        return "REVIEW_TRACK_LEGACY_PRESERVED"
+    if state != REVIEW_TRACK_VISIBLE:
+        return "NO_VISIBLE_REVIEW_TRACK"
+
+    receipt = read_review_publication(output, dvd_id=dvd_id, proof_sha256=proof_sha256)
+    if not receipt["retirement_eligible"]:
+        return "UNOWNED_REVIEW_TRACK_PRESERVED"
+    expected_source = {
+        "video_relative": getattr(video, "relative_path", None),
+        "size_bytes": source_size_bytes,
+        "mtime_ns": source_mtime_ns,
+    }
+    if receipt["source"] != expected_source:
+        raise ReviewReceiptError("Review receipt source differs from the final")
+
+    final_relative = derive_target_ko_relative(video)
+    review_relative = final_relative.removesuffix(".ko.srt") + ".Review.ko.srt"
+    if receipt["review"]["target_relative"] != review_relative:
+        raise ReviewReceiptError("Review receipt target is not canonical")
+    if (type(final_evidence) is not dict
+            or set(final_evidence) != {
+                "target_relative", "sha256", "byte_size",
+                "source_size_bytes", "source_mtime_ns",
+            }
+            or final_evidence["target_relative"] != final_relative
+            or type(final_evidence["sha256"]) is not str
+            or _SHA256_RE.fullmatch(final_evidence["sha256"]) is None
+            or type(final_evidence["byte_size"]) is not int
+            or final_evidence["byte_size"] <= 0
+            or type(final_evidence["source_size_bytes"]) is not int
+            or final_evidence["source_size_bytes"] != source_size_bytes
+            or type(final_evidence["source_mtime_ns"]) is not int
+            or final_evidence["source_mtime_ns"] != source_mtime_ns):
+        raise ReviewReceiptError("canonical final evidence is incomplete or detached")
+
+    if (type(getattr(final_recognition, "item_id", None)) is not str
+            or not final_recognition.item_id
+            or getattr(final_recognition, "external_visible", None) is not True
+            or getattr(final_recognition, "item_path", None)
+            != jellyfin_media_path(video.relative_path)
+            or getattr(final_recognition, "subtitle_path", None)
+            != jellyfin_media_path(final_relative)
+            or str(getattr(final_recognition, "subtitle_language", "")).casefold()
+            not in {"ko", "kor", "korean"}
+            or str(getattr(final_recognition, "subtitle_codec", "")).casefold()
+            != "subrip"):
+        raise ReviewReceiptError("canonical final is not the exact visible Korean stream")
+
+    removed = review_remover(
+        video=video,
+        review_relative=review_relative,
+        review_sha256=receipt["review"]["sha256"],
+        review_byte_size=receipt["review"]["byte_size"],
+        final_evidence=final_evidence,
+        source_size_bytes=source_size_bytes,
+        source_mtime_ns=source_mtime_ns,
+    )
+    if (type(removed) is not dict
+            or set(removed) != {"state", "review_sha256"}
+            or removed["state"] not in {"REMOVED", "ALREADY_ABSENT"}
+            or removed["review_sha256"] != receipt["review"]["sha256"]):
+        raise ReviewReceiptError("exact Review removal was not confirmed")
+    mark_review_retired(
+        output, dvd_id=dvd_id, proof_sha256=proof_sha256,
+        final_sha256=final_evidence["sha256"],
+    )
+    return REVIEW_TRACK_RETIRED
+
+
 def _private_review_queue_entry(root: Path, title: str, row: dict):
     """Resolve only the durable generation proof or one successful continuation."""
     if row["status"] == "GENERATED" and row["last_transition_reason"] == "PRIVATE_PROVISIONAL_SRT_READY":
@@ -576,6 +671,7 @@ __all__ = [
     "ReviewReceiptError",
     "drain_private_review_queue",
     "mark_review_retired",
+    "retire_review_after_final",
     "mark_review_visible",
     "read_review_publication",
     "record_review_publication",

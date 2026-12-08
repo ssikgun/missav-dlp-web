@@ -50,12 +50,14 @@ def build_replacement_owner(*, bulk, candidate_root):
     from teddy_discovery_jellyfin import JellyfinClient
     from teddy_discovery_stage12_batch import recognize_jellyfin_external_subtitle
     from teddy_discovery_stage12_rollout import Stage12RolloutStateStore
+    from teddy_discovery_stage12_review_track import retire_review_after_final
 
     store = Stage12RolloutStateStore(bulk.ROLLOUT_DB)
-    nas = SubtitleReplacementMutator(CompletionSSH(
+    nas_ssh = CompletionSSH(
         host=bulk.NAS["nas_host"], user=bulk.NAS["nas_user"],
         key=bulk.NAS["nas_key"], known_hosts=bulk.NAS["nas_known_hosts"],
-        downloads_root="", library_root=bulk.NAS["nas_library_root"]))
+        downloads_root="", library_root=bulk.NAS["nas_library_root"])
+    nas = SubtitleReplacementMutator(nas_ssh)
     client = JellyfinClient(
         base_url=bulk.JELLYFIN_BASE_URL,
         api_key_path=bulk.JELLYFIN_API_KEY,
@@ -70,11 +72,15 @@ def build_replacement_owner(*, bulk, candidate_root):
             full_refresh_max_attempts=bulk.JELLYFIN_FULL_REFRESH_MAX_ATTEMPTS,
         )
 
+    def retire_review(**evidence):
+        return retire_review_after_final(ssh=nas_ssh, **evidence)
+
     owner = Stage12Replacement(
         store,
         current_record=lambda dvd_id: _replacement_record(dvd_id, store, bulk),
         nas=nas,
         jellyfin_recognizer=recognize,
+        review_retirement=retire_review,
     )
     return owner
 

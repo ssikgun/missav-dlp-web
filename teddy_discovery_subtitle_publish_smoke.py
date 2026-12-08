@@ -234,6 +234,57 @@ def test_local_remote_publish_lifecycle():
         assert "한국어 대사" not in command_text
 
 
+def test_local_remote_review_publish_is_source_bound():
+    runner = LocalScriptRunner()
+
+    with tempfile.TemporaryDirectory(
+        prefix="teddy-stage11-review-publish-"
+    ) as temp:
+        library, movie_dir = _make_library(temp)
+        final = movie_dir / "ABC-123.ko.srt"
+        final_bytes = b"human-authored-final"
+        final.write_bytes(final_bytes)
+        source = movie_dir / "ABC-123.mp4"
+        source_stat = source.stat()
+        artifact = _artifact("검토용 자막")
+        publisher = SubtitleSSHMutator(_ssh(library, runner))
+
+        first = publisher.publish_korean_review_srt(
+            canonical_video=_canonical_video(),
+            artifact=artifact,
+            source_size=source_stat.st_size,
+            source_mtime_ns=source_stat.st_mtime_ns,
+        )
+
+        review = movie_dir / "ABC-123.Review.ko.srt"
+        assert first.state == SUBTITLE_PUBLISHED
+        assert first.target_relative == "ABC/ABC-123/ABC-123.Review.ko.srt"
+        assert review.read_bytes() == artifact.payload
+        assert final.read_bytes() == final_bytes
+
+        second = publisher.publish_korean_review_srt(
+            canonical_video=_canonical_video(),
+            artifact=artifact,
+            source_size=source_stat.st_size,
+            source_mtime_ns=source_stat.st_mtime_ns,
+        )
+        assert second.state == SUBTITLE_SKIPPED_EXISTING_KO
+        assert review.read_bytes() == artifact.payload
+
+        source.write_bytes(b"changed source witness")
+        _assert_publish_error(
+            lambda: publisher.publish_korean_review_srt(
+                canonical_video=_canonical_video(),
+                artifact=artifact,
+                source_size=source_stat.st_size,
+                source_mtime_ns=source_stat.st_mtime_ns,
+            ),
+            SubtitlePublishValidationError,
+        )
+        assert review.read_bytes() == artifact.payload
+        assert final.read_bytes() == final_bytes
+
+
 def test_remote_unsafe_final_objects():
     artifact = _artifact()
 
@@ -563,6 +614,7 @@ def test_concurrent_publishers():
 def main():
     test_no_artifact_zero_remote_calls()
     test_local_remote_publish_lifecycle()
+    test_local_remote_review_publish_is_source_bound()
     test_remote_unsafe_final_objects()
     test_local_validation_before_remote()
     test_target_and_holding_validation()

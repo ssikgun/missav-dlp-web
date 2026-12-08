@@ -17,6 +17,7 @@ from teddy_discovery_stage12_batch import (
     Stage12BatchRunner, Stage12BatchSelection, recognize_jellyfin_external_subtitle,
 )
 from teddy_discovery_stage12_inventory import build_subtitle_ssh_reader
+from teddy_discovery_stage12_review_track import retire_review_after_final
 from teddy_discovery_subtitle_publish import SubtitleSSHMutator
 
 
@@ -82,11 +83,12 @@ def main():
             return checked_completion(root, title, digests)
 
         nas = bulk.NAS
-        publisher = SubtitleSSHMutator(CompletionSSH(
+        nas_ssh = CompletionSSH(
             host=nas["nas_host"], user=nas["nas_user"], key=nas["nas_key"],
             known_hosts=nas["nas_known_hosts"], downloads_root="",
             library_root=nas["nas_library_root"],
-        ))
+        )
+        publisher = SubtitleSSHMutator(nas_ssh)
         jellyfin = JellyfinClient(
             base_url=bulk.JELLYFIN_BASE_URL, api_key_path=bulk.JELLYFIN_API_KEY, timeout=10,
         )
@@ -98,14 +100,19 @@ def main():
                 full_refresh_max_attempts=bulk.JELLYFIN_FULL_REFRESH_MAX_ATTEMPTS,
             )
 
+        def retire_review(**evidence):
+            return retire_review_after_final(ssh=nas_ssh, **evidence)
+
         runner = Stage12BatchRunner(
             store=store, inventory=records, artifact_root=root, nas_filesystem=fs,
             subtitle_reader=reader, publisher=publisher, controller_runner=load_existing,
             jellyfin_recognizer=recognize, reuse_existing_completion=True,
+            review_retirement=retire_review,
         )
         result = runner.run(Stage12BatchSelection(1, (dvd,))).titles[0]
         bulk.emit("NAS_PUBLICATION", result.publication_result)
         bulk.emit("JELLYFIN_SUBTITLE_RECOGNITION", result.jellyfin_recognition)
+        bulk.emit("REVIEW_RETIREMENT", result.review_retirement)
         bulk.emit("STAGE12_FINAL_STATUS", result.final_state)
         return 0 if result.final_state == "PUBLISHED" else 2
 

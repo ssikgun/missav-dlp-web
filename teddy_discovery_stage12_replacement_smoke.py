@@ -16,11 +16,19 @@ from teddy_discovery_stage12_replacement import (
     Stage12Replacement, ReplacementAuthorization, AUTHORIZATION_MODE,
 )
 from teddy_discovery_stage12_replacement_cli import run_one_replacement
+from teddy_discovery_stage12_review_receipts import (
+    REVIEW_TRACK_RETIRED, mark_review_visible, record_review_publication,
+    review_track_state,
+)
+from teddy_discovery_stage12_review_track import retire_review_after_final
 from teddy_discovery_subtitle_replace import (
     replacement_worker, ReplacementWitness, SubtitleReplacementMutator,
     expected_replacement_backup_relative,
 )
-from teddy_discovery_subtitle_publish import _validated_artifact, SubtitleSSHMutator, SubtitlePublishCollisionError
+from teddy_discovery_subtitle_publish import (
+    SUBTITLE_PUBLISHED, _validated_artifact, SubtitlePublishCollisionError,
+    SubtitlePublishResult, SubtitleSSHMutator,
+)
 from teddy_discovery_subtitle_publish_smoke import _ssh, LocalScriptRunner
 from teddy_discovery_subtitle import derive_target_ko_relative
 from teddy_discovery_ko_srt import generate_korean_srt
@@ -226,6 +234,47 @@ def main():
         assert f.store.read_replacement_original(f.record.dvd_id)==f.initial_state
         assert f.run(execute=True)==final and f.history()==history and f.nas_calls==1 and f.jellyfin_calls==1
         print('PASS=ATOMIC_COMPLETION_HISTORY_AND_IDEMPOTENCE')
+
+        # A completed final replaces only the exact Review bytes owned by its
+        # private publication receipt. The NAS script runs against this local
+        # fixture tree; the same callback can be retried after completion.
+        review_artifact=generate_korean_srt((SubtitleCue(0,1000,'검토 자막'),))
+        review_relative=f.destination.removesuffix('.ko.srt')+'.Review.ko.srt'
+        review_path=f.library/review_relative
+        review_path.write_bytes(review_artifact.payload)
+        proof_sha=f.initial_state.report_sha256
+        output=Path(f.initial_state.report_path).parent
+        output.parent.chmod(0o700)
+        review_publication=SubtitlePublishResult(
+            state=SUBTITLE_PUBLISHED,
+            target_relative=review_relative,
+            sha256=review_artifact.sha256,
+            byte_size=review_artifact.byte_size,
+        )
+        record_review_publication(
+            output, dvd_id=f.record.dvd_id, proof_sha256=proof_sha,
+            video=f.video, source_size_bytes=f.record.source_size_bytes,
+            source_mtime_ns=f.record.source_mtime_ns,
+            publication=review_publication,
+            expected_sha256=review_artifact.sha256,
+            expected_byte_size=review_artifact.byte_size,
+        )
+        mark_review_visible(output, dvd_id=f.record.dvd_id, proof_sha256=proof_sha)
+        review_ssh=_ssh(f.library,LocalScriptRunner())
+        f.owner.review_retirement=lambda **evidence: retire_review_after_final(
+            ssh=review_ssh, **evidence)
+        retired=f.run(execute=True)
+        assert retired['phase']=='COMPLETED'
+        assert retired['review_retirement']==REVIEW_TRACK_RETIRED
+        assert not review_path.exists() and f.target.read_bytes()==f.artifact.payload
+        assert review_track_state(output,dvd_id=f.record.dvd_id,
+                                  proof_sha256=proof_sha)==REVIEW_TRACK_RETIRED
+        retired_retry=f.run(execute=True)
+        assert retired_retry['phase']=='COMPLETED'
+        assert retired_retry['review_retirement']==REVIEW_TRACK_RETIRED
+        assert not review_path.exists()
+        print('PASS=REVIEW_RETIRES_AFTER_VERIFIED_FINAL_AND_RETRIES')
+
         # No weakening of the existing differing-final collision contract.
         reject_normal=SubtitleSSHMutator(_ssh(f.library,LocalScriptRunner()))
         try:

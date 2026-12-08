@@ -313,7 +313,8 @@ def make_runner(root, records, store, *, controller_calls, nas, publisher,
                 source_error_ids=(),
                 whisper_error_ids=(),
                 deployment_transport_error_ids=(),
-                jellyfin=recognition_for):
+                jellyfin=recognition_for,
+                review_retirement=None):
     title_locks = root.parent / "title-locks"
     title_locks.mkdir(mode=0o750, exist_ok=True)
     controller = controller_for(
@@ -351,6 +352,7 @@ def make_runner(root, records, store, *, controller_calls, nas, publisher,
         controller_runner=controller_with_lock_assertion,
         jellyfin_recognizer=jellyfin,
         title_lock_dir=title_locks,
+        review_retirement=review_retirement,
     )
 
 
@@ -628,6 +630,12 @@ def main():
         nas = FakeNAS(records)
         publisher = FakePublisher(nas)
         controller_calls: list[str] = []
+        review_retirements: list[dict[str, object]] = []
+
+        def review_retirement(**evidence):
+            review_retirements.append(evidence)
+            return "NO_VISIBLE_REVIEW_TRACK"
+
         runner = make_runner(
             root,
             records[:4],
@@ -635,6 +643,7 @@ def main():
             controller_calls=controller_calls,
             nas=nas,
             publisher=publisher,
+            review_retirement=review_retirement,
         )
         result = runner.run(selection)
         require(
@@ -646,6 +655,22 @@ def main():
         require(
             all(store.get(dvd_id).status == STATE_PUBLISHED for dvd_id in selection.dvd_ids),
             "SUCCESSFUL_STATE_PUBLISHED",
+        )
+        require(
+            [entry["dvd_id"] for entry in review_retirements]
+            == list(selection.dvd_ids)
+            and all(
+                entry["final_evidence"]["target_relative"]
+                == derive_target_ko_relative(entry["video"])
+                and entry["proof_sha256"]
+                == store.get(entry["dvd_id"]).report_sha256
+                for entry in review_retirements
+            )
+            and all(
+                title.review_retirement == "NO_VISIBLE_REVIEW_TRACK"
+                for title in result.titles
+            ),
+            "FINAL_PUBLICATION_CONNECTS_REVIEW_RETIREMENT_AFTER_PROOF",
         )
         next_selection = select_pending_batch(store, batch_size=1)
         require(next_selection.dvd_ids == ("AAA-004",), "RERUN_SKIPS_COMPLETED")

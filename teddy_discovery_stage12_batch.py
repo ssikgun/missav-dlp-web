@@ -273,6 +273,7 @@ class Stage12BatchTitleResult:
     final_state: str
     error: str | None = None
     jellyfin: Stage12JellyfinRecognition | None = None
+    review_retirement: str = "NOT_CONFIGURED"
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -288,6 +289,7 @@ class Stage12BatchTitleResult:
             "jellyfin": (
                 None if self.jellyfin is None else self.jellyfin.to_dict()
             ),
+            "review_retirement": self.review_retirement,
         }
 
 
@@ -752,6 +754,7 @@ class Stage12BatchRunner:
         retry_authorization: Stage12ExplicitRetryAuthorization | None = None,
         title_lock_dir: str | Path | None = None,
         reuse_existing_completion: bool = False,
+        review_retirement: Callable[..., str] | None = None,
     ):
         if not isinstance(store, Stage12RolloutStateStore):
             raise Stage12BatchSystemicError("invalid rollout state store")
@@ -795,6 +798,8 @@ class Stage12BatchRunner:
             raise Stage12BatchSystemicError(
                 "jellyfin_recognizer must be callable"
             )
+        if review_retirement is not None and not callable(review_retirement):
+            raise Stage12BatchSystemicError("review_retirement must be callable")
         if not callable(getattr(nas_filesystem, "lstat", None)):
             raise Stage12BatchSystemicError(
                 "NAS filesystem must expose exact read-only lstat"
@@ -815,6 +820,7 @@ class Stage12BatchRunner:
         self.publisher = publisher
         self.controller_runner = controller_runner
         self.jellyfin_recognizer = jellyfin_recognizer
+        self.review_retirement = review_retirement
         self.retry_authorization = retry_authorization
         self.reuse_existing_completion = reuse_existing_completion
         if reuse_existing_completion and retry_authorization is not None:
@@ -1375,6 +1381,33 @@ class Stage12BatchRunner:
             },
             destination_relative=destination,
         )
+        review_retirement = "NOT_CONFIGURED"
+        if self.review_retirement is not None:
+            try:
+                if not published.report_path or not published.report_sha256:
+                    raise Stage12BatchSystemicError(
+                        "published title has no proof-bound Review receipt path"
+                    )
+                review_retirement = self.review_retirement(
+                    output=Path(published.report_path).parent,
+                    dvd_id=dvd_id,
+                    proof_sha256=published.report_sha256,
+                    video=video,
+                    source_size_bytes=record.source_size_bytes,
+                    source_mtime_ns=record.source_mtime_ns,
+                    final_evidence={
+                        "target_relative": destination,
+                        "sha256": clean_sha,
+                        "byte_size": len(destination_payload),
+                        "source_size_bytes": record.source_size_bytes,
+                        "source_mtime_ns": record.source_mtime_ns,
+                    },
+                    final_recognition=jellyfin,
+                )
+                if type(review_retirement) is not str:
+                    review_retirement = "PENDING_INVALID_RESULT"
+            except Exception as error:
+                review_retirement = "PENDING_" + type(error).__name__
         return Stage12BatchTitleResult(
             dvd_id=dvd_id,
             stage11_result="PASS",
@@ -1385,6 +1418,7 @@ class Stage12BatchRunner:
             jellyfin_recognition="PASS",
             final_state=published.status,
             jellyfin=jellyfin,
+            review_retirement=review_retirement,
         )
 
     def run(self, selection: Stage12BatchSelection) -> Stage12BatchResult:
