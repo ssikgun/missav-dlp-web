@@ -1,3 +1,18 @@
+## 2026-12-08 KST — retired 현황판 후보 image BUILD=PASS, 기존 운영 컨테이너 복구 (NO DEPLOY)
+
+**S11-MVP001 / IN_PROGRESS, 계약 v2.3.1 유지.** 첫 후보는 현재 운영 이미지의 템플릿에 최신 카운터 마크업이 없어 UI smoke에서 실패했습니다. Teddy가 새 1회 후보 build와 제한된 Downloader 정지·복구를 승인해 원인을 보완한 후보를 빌드했습니다.
+
+- 라이브 `templates/index.html`와 Stage11 정본 템플릿을 CRLF 차이를 제외하고 비교했습니다. 실질 차이는 상태 설명 1줄 교체, 생성 카운터 ID/라벨 교체, Stage12 게시 카운터 1개 추가뿐입니다. 정본 HTML SHA-256은 `3b28b01c5fe410674d44c12f6d172a5015e84da9e4a7d37639bae658c2acef95`. 상태 CSS는 정본과 내용이 같아 복사하지 않았습니다.
+- 두 기존 status smoke가 후보 Docker build 단계에서 모두 통과했습니다: `SUBTITLE_STATUS_SMOKE=PASS`, `SUBTITLE_STATUS_UI_SMOKE=PASS`. BuildKit `r4tgwq51sbfii2u5u8239aidu`는 `Completed`이며 exit 0입니다. 후보 tag `stage11-web-status:retired-candidate-8c02988-20261208-r2`, image ID `sha256:5a15f884226949d1532ea53faa05410b5f2c3e6e2fe5b0574c48f8894490a801`. 상세 log: CT108 `/tmp/stage11-retired-dashboard-candidate-r2-20261208/candidate-build.log`.
+- build 전/후 persistent task 0, MP4 queue JSON 0, fresh retry 0, 활성 build/media 프로세스 0. 레거시 MP4 4개는 삭제·이동하지 않았습니다. 공유 디스크 free 39,499,186,176 B, reserve 5,254,478,438 B, 보수적 12 GiB 예산 후 추가 여유 21,359,805,850 B(약 19.9 GiB); 가용 메모리는 4.1 GB 이상이었습니다.
+- DLSS-001 승인 범위대로 `missav-dlp-web`만 잠시 정지했습니다. 동일 컨테이너 ID `b71d1f779baad063a7de2803623f2d545e012b947788d870563585c564530c9a`와 원래 이미지 `sha256:a47034b8759761db2d52f2b0dfc4daa8398d49b137769a089d5371d2486b0ffe`를 명시적으로 재시작해 확인했습니다. 초기 즉시 HTTP probe는 기동 경쟁으로 000이었으나, 정상 Python/SpoofDPI 프로세스와 웹 준비 로그가 나온 뒤 GET은 302였습니다. 원래 서비스가 복구됐습니다.
+- Docker log는 로컬 base digest를 확인하고 `FROM`을 cached 처리했으며 pull 단계는 보이지 않았습니다. `--pull=false --network=none`을 사용했지만, 이 사실만으로 registry metadata 조회가 전혀 없었다고 단정하지 않습니다.
+
+**경계:** 후보 image만 생성했습니다. 운영 image/container, systemd status unit/timer, queue, 작품, NAS/Jellyfin에는 적용하지 않았습니다. 따라서 실제 다운로더 현황판의 `retired` 표시가 갱신된 것은 아닙니다.
+
+**다음:** read-only 후보 image manifest·운영 기준 파일 및 Compose parity를 비교합니다. 결과가 안전하면, 후보 image 적용과 status exporter/service 연결은 별도 운영 GO를 받아 진행합니다.
+
+---
 ## 2026-12-08 KST — retired dashboard 후보 image build 실패, 원래 웹 컨테이너 복구
 
 Teddy의 일회 후보 build GO와 조건부 maintenance stop 승인을 받아 no-network 후보 빌드를 한 번 수행했습니다. **후보 image는 생성되지 않았고 재시도하지 않았습니다.**
