@@ -1,3 +1,13 @@
+## 2026-12-08 KST — 기존 보류 출력의 Review 게시 PASS
+
+**S11-MVP001 / IN_PROGRESS.**
+
+- A previously completed private continuation had produced Japanese and Korean review SRTs (837 cues each); both files match the completion record hashes. It used 46 Codex requests and started 0 targeted Whisper requests. No generation rerun was needed.
+- Reused the stored Korean draft through the existing single-title, no-overwrite Review publisher. Jellyfin recognized the separate `.Review.ko.srt` as an optional Korean SubRip track. The canonical subtitle was not overwritten; the Japanese review draft remains private.
+- The generation record intentionally remains `UNRESOLVED`, preserving the earlier VM122 GPU-headroom failure. Dashboard counts are separate: Stage11 generated 6 / held 1; Review visible 7. No queue transition or model call occurred during publication.
+- Continue from the stored artifacts. Do not repeat ASR/Codex for this title unless a specific correction is authorized.
+
+---
 ## 2026-12-08 KST — retired 자막 현황판 운영 반영 PASS
 
 **S11-MVP001 / IN_PROGRESS.** Teddy의 별도 `1번 승인` 범위에서 parity를 통과한 후보 image와 Review exporter 연결을 적용했습니다.
