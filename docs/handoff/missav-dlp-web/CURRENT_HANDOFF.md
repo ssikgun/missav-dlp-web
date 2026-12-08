@@ -1,3 +1,17 @@
+## 2026-12-08 KST — Stage11 retired dashboard live activation PASS
+
+Teddy's separate `1번 승인` authorized the bounded candidate image promotion and status exporter connection after the read-only parity review.
+
+- Installed the two exact Review helper modules under `/usr/local/libexec`; updated only `teddy-subtitle-v2-status.service` with one `ExecStartPost`. The timer file remains unchanged and active. The generation + review oneshot completed successfully; `review-queue-status.json` now reports `visible=6`, `retired=0`, `status=available`. The receipt reader uses SQLite read-only/query-only mode.
+- Preserved the previous service unit and previous status JSON in `/var/lib/stage11-review/web-retired-dashboard-activation-20261208/`. The durable candidate Compose override in that directory selects only `missav-dlp-web`.
+- Recreated only the web container, with `--no-deps --force-recreate --pull never --no-build`. Running candidate: `stage11-web-status:retired-candidate-8c02988-20261208-r2`, image `sha256:5a15f884226949d1532ea53faa05410b5f2c3e6e2fe5b0574c48f8894490a801`, container `95e51dfab209266f1cb2e634c85a74d63caf15857749d958d0da40c7ac2ae810`. No image build or pull was performed.
+- Post-recreation Compose render/runtime parity passed across 19 input files: user/environment/workdir/entrypoint/command, 14 mounts, port 58000→5000, `missav-dlp-web_default`, and restart policy match; all three other container IDs are unchanged. Original image tag/digest and default Compose rollback path remain available.
+- Queue and interference checks remained clear: tasks 0, MP4 queue records 0, fresh retries 0, no FFmpeg/yt-dlp/build process or task locks. No media, NAS, Jellyfin, queue or download configuration was changed.
+- Host root returned HTTP 302 to the login flow. An unauthenticated `/api/subtitles/status` GET returned 401; no authenticated UI session was used. The candidate API, JS and template hashes match the approved source and both existing status smokes passed during the candidate build.
+
+**Current state:** Dashboard integration is live. `retired=0` is the current queue count, not a publishing failure. A signed-in browser view is the only check not performed in this activation.
+
+---
 ## 2026-12-08 KST — retired dashboard candidate read-only manifest/Compose parity PASS (NO DEPLOY)
 
 The built candidate was inspected against the exact current base using temporary `--network=none --read-only` containers. Only the intended files differ: `/app/teddy_subtitle_status.py`, `/app/templates/teddy-subtitle-status.js`, and `/app/templates/index.html`; each hash matches its isolated source. Status CSS and 15 protected UI/runtime files are unchanged. Image runtime configuration and platform fields are identical.
@@ -6,7 +20,7 @@ All 18 Compose inputs identified by the running container plus its environment f
 
 The status timer is active, but its service currently runs only the generation exporter. Review exporter and receipt helper are absent from `/usr/local/libexec`. The canonical service adds a single `ExecStartPost`; the timer is unchanged. The exporter reads SQLite in read-only/query-only mode and writes one allowlisted status JSON under the existing `ReadWritePaths`. It was not installed or executed.
 
-**Boundary:** Candidate image remains unpromoted; live dashboard is unchanged. No unit, timer, status JSON, queue, media, NAS or Jellyfin change occurred. Under DLSS-001, image promotion needs a separate explicit GO after this parity review. The concrete next operation is to install the two review helper files, add the one `ExecStartPost`, run the existing oneshot once, and recreate only `missav-dlp-web` on the candidate image; the timer and all Compose mounts/network/environment remain unchanged.
+**Boundary:** The separate `1번 승인` was received and used for the bounded activation recorded at the top of this handoff. Candidate image and Review exporter are live; no new build, queue/media, NAS or Jellyfin operation occurred. The authenticated browser view was not visually inspected because the direct unauthenticated API probe returned 401; the root route redirects to login.
 
 ---
 ## 2026-12-08 KST — Stage11 retired dashboard candidate image BUILD=PASS; original Downloader restored (NO DEPLOY)
@@ -19,7 +33,7 @@ Teddy separately approved one fresh candidate build after the first attempt fail
 
 **State and boundary:** Candidate image exists but is not deployed. The current live dashboard still does not show the new `retired` counter. The service/container image, Compose definition, status exporter service/timer, queues, media, NAS and Jellyfin were not changed. The one-time build/recovery GO is consumed.
 
-**Next:** Read-only image/UI/Compose parity passed. The live dashboard is still unchanged. A combined candidate image promotion plus Review status exporter/unit connection is the next operational decision and requires a separate explicit GO; no additional build is needed under the consumed build GO.
+**Next:** The 1번 GO was received and the candidate image plus Review exporter connection are live. No additional build is required. Check the panel after signing into the Downloader UI; direct unauthenticated API requests return 401.
 
 ---
 ## 2026-12-08 KST — retired dashboard image 후보 실패 및 운영 복구 완료
