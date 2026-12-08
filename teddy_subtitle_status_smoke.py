@@ -9,6 +9,33 @@ from tempfile import TemporaryDirectory
 from teddy_subtitle_status import build_status_snapshot
 
 
+def write_generation_status(path, *, status, updated_at, counts,
+                           current_dvd_id=None, next_dvd_id=None):
+    statuses = (
+        "PENDING", "RUNNING", "GENERATED", "PUBLISHED",
+        "FAILED_RETRYABLE", "FAILED_TERMINAL", "UNRESOLVED",
+        "SKIPPED_EXISTING_KO",
+    )
+    service_active = status in {"running", "starting", "finishing"}
+    path.write_text(
+        json.dumps({
+            "schema_version": 1,
+            "updated_at": updated_at,
+            "status": status,
+            "service_active": service_active,
+            "service_state": "active" if service_active else "inactive",
+            "timer_active": False,
+            "timer_state": "inactive",
+            "counts": {key: counts.get(key, 0) for key in statuses},
+            "current_dvd_id": current_dvd_id,
+            "next_dvd_id": next_dvd_id,
+            "latest_generated_dvd_id": None,
+            "last_activity_at": updated_at,
+        }),
+        encoding="utf-8",
+    )
+
+
 def write_db(path, rows):
     con = sqlite3.connect(path)
 
@@ -56,6 +83,7 @@ def main():
         root = Path(raw)
         db = root / "state.sqlite3"
         heartbeat = root / "runtime.json"
+        generation_status = root / "generation-queue-status.json"
         review_status = root / "review-queue-status.json"
 
         write_db(
@@ -72,6 +100,16 @@ def main():
                 "generated": 1, "held": 0, "retired": 3,
             }),
             encoding="utf-8",
+        )
+        write_generation_status(
+            generation_status,
+            status="idle",
+            updated_at="1970-01-01T00:16:40+00:00",
+            counts={
+                "PENDING": 1, "GENERATED": 1, "PUBLISHED": 1,
+                "UNRESOLVED": 1,
+            },
+            next_dvd_id="BBB-001",
         )
 
         idle = build_status_snapshot(
@@ -115,6 +153,13 @@ def main():
             }),
             encoding="utf-8",
         )
+        write_generation_status(
+            generation_status,
+            status="running",
+            updated_at="1970-01-01T00:16:20+00:00",
+            counts={"RUNNING": 1, "PUBLISHED": 1, "UNRESOLVED": 1},
+            current_dvd_id="BBB-001",
+        )
 
         running = build_status_snapshot(
             state_path=db,
@@ -137,6 +182,13 @@ def main():
                     "1970-01-01T00:10:00+00:00",
             }),
             encoding="utf-8",
+        )
+        write_generation_status(
+            generation_status,
+            status="running",
+            updated_at="1970-01-01T00:10:00+00:00",
+            counts={"RUNNING": 1, "PUBLISHED": 1, "UNRESOLVED": 1},
+            current_dvd_id="BBB-001",
         )
 
         con = sqlite3.connect(db)

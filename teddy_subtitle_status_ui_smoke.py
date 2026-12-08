@@ -83,7 +83,14 @@ def main():
             "STATUS_UI_PAGE_LIFECYCLE")
     for traffic_light in ("🟢", "🔴", "⚪"):
         require(traffic_light not in script, "traffic-light status emoji remains")
-    for label in ("⚙️ 작업 중", "⏸️ 대기", "⚠️ 확인 필요", "⚠️ 실행 상태 확인 필요", "❗ 오류", "⚠️ 조회 실패"):
+    for label in (
+        "⚙️ 자막 생성 중",
+        "⏸ 자동 실행 예약 없음",
+        "⚠️ 확인 필요",
+        "⚠️ 상태 갱신 지연",
+        "❗ 오류",
+        "⚠️ 생성 상태 조회 실패",
+    ):
         require(label in script, "missing semantic status label: " + label)
     require(
         ".subtitle-status-panel" in css,
