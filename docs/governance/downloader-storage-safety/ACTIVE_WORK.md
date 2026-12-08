@@ -1,10 +1,19 @@
+## 2026-12-08 KST — DLSS-001 approved single-service candidate promotion completed (PASS)
+
+- Teddy's separate `1번 승인` followed the read-only candidate and Compose parity review. It authorized the one candidate image promotion plus Stage11 status exporter/unit connection, not a new build.
+- Only `missav-dlp-web` was recreated with the existing candidate image and durable image-only Compose override; `--no-deps --pull never --no-build` prevented dependency restarts, image pulls, or builds. Candidate image `sha256:5a15f884226949d1532ea53faa05410b5f2c3e6e2fe5b0574c48f8894490a801` is live. Original image tag/digest remain available via the default Compose configuration.
+- The two Review helper modules are installed; service adds a single `ExecStartPost`; existing status timer remains active. One-shot `Result=success`; summary status is available, `visible=6`, `retired=0`. Previous unit and status JSON were preserved under `/var/lib/stage11-review/web-retired-dashboard-activation-20261208/`.
+- Post-deploy container/Compose parity passed; 14 mounts, port 58000, network, environment, user, command and restart match, and the three unrelated container IDs did not change. Root HTTP is 302 to login; unauthenticated API probe returns 401.
+- No new build, queue/media/NAS/Jellyfin/download changes, or cleanup/prune was performed. Build and promotion approvals are consumed.
+
+---
 ## 2026-12-08 KST — DLSS-001 candidate content and Compose parity PASS (NO DEPLOY)
 
 - Read-only image inspection found exactly the three intended file changes (status API, JS, status panel template); exact staged hashes matched. Status CSS and 15 protected UI/runtime files were unchanged. Candidate/base runtime config and platform fields were identical.
 - All 18 labeled Compose files and environment file were present and rendered. Effective current runtime parity passed for image/name/restart/user/workdir/entrypoint/command/ports/mounts/environment/network; hypothetical override changes only the image. The original configured image tag and digest remain the default rollback target. Original container ID is still running.
 - Timer is active, but installed oneshot still runs only the generation exporter. Review exporter and its receipt module are absent; canonical unit adds only one `ExecStartPost`, and canonical timer is semantically identical. No exporter, unit, service, status JSON, queue, container, image, media or protected data was changed during this audit.
 
-Candidate promotion is **not authorized** by the consumed build GO. The next production action requires a separate explicit GO for the bounded dashboard activation: install the two read-only review helpers, add `ExecStartPost`, run the existing status oneshot once, and recreate only the web service using the candidate image. Keep the timer and Compose mounts/environment/network unchanged; verify web HTTP and summary JSON, with the original image as rollback target.
+Teddy's separate `1번 승인` was received and consumed for the single-service image promotion plus status exporter connection; see the top entry. No further build, service promotion, queue/media retry or cleanup is authorized by that GO.
 
 ---
 ## 2026-12-08 KST — DLSS-001 Stage11 retired dashboard candidate BUILD=PASS; original restored (NO DEPLOY)
@@ -16,7 +25,7 @@ Teddy gave a fresh, one-time GO after the earlier dashboard candidate failed its
 - Both existing status smokes passed in the build (`SUBTITLE_STATUS_SMOKE=PASS`, `SUBTITLE_STATUS_UI_SMOKE=PASS`); BuildKit record `r4tgwq51sbfii2u5u8239aidu` is `Completed`. The build log showed the pinned local base digest and cached FROM, with no pull step; this does not prove that no registry metadata request occurred.
 - Original runtime restoration verified: same container/image, status `running`, Python and SpoofDPI processes present, host port 58000 GET returned 302 after startup. No image promotion, Compose recreation, service/timer change, queue/job/media/NAS/Jellyfin change, or prune.
 
-**Boundary:** Candidate image and effective Compose parity review passed, but the single retry GO remains consumed. Candidate deployment and status exporter/systemd integration require a new explicit GO. Current container/image remain live and unchanged.
+**Boundary:** The separate `1번 승인` was received and consumed. Candidate image promotion and Review status exporter integration completed; see the top entry. No further build or promotion is authorized by that GO.
 
 ---
 # Downloader shared-storage admission safety — active work
