@@ -4,11 +4,13 @@
 
 - A bounded, isolated continuation reached `PRIVATE_PROVISIONAL_SRT_READY`, producing hash-verified Japanese and Korean review SRTs with matching timestamps, no parser errors, and no overlaps. It used 14 of 28 Codex attempts and started 4 targeted ASR requests.
 - The result remains review-only: 41 unresolved uncertainty items and 6 post-translation audio requests remain; `stage12_publish_eligible=false`.
-- The retry exposed a `translation result collision`: the GPU-held continuation tried to rewrite an already verified translation result because translation reuse was disabled for this continuation mode. An isolated runner enabled the existing exact-result validation path and completed; the deployed durable runner remains unchanged pending PR review and a separate runtime rollout.
+- The retry exposed a `translation result collision`: the GPU-held continuation tried to rewrite an already verified translation result because translation reuse was disabled for this continuation mode. An isolated runner enabled the existing exact-result validation path and completed. The shared fix is merged via PR #1 (`b9ddc1448a848f9609624ce333d3f59eea2333a7`); the durable service still points at the untouched original candidate source.
 - The isolated run made no shared queue transition and no NAS/Jellyfin write. The previously published Review track remains unchanged.
 - The canonical repo does not track the private batch runner, so the common fix is in shared `teddy_discovery_stage11_v2d.py`: reuse only a non-symlink result whose bytes exactly match the current validated serialization; symlinks and differing bytes still fail with a collision.
-- Draft source branch: `codex/stage11-idempotent-translation-reuse`. This is unmerged and undeployed. This source-only change did not run ASR/Codex, change queue state, or touch services, NAS, or Jellyfin.
-- Next: review the draft diff. Keep the candidate private until the remaining evidence and a supported Review replacement entrypoint are resolved.
+- The canonical V2-D helper reuses only a non-symlink result whose bytes exactly match the current validated serialization; it reparses the result and still rejects symlinks or differing content.
+- A separate CT108 candidate copy was prepared from the actual Codex runner source. Its source tree differs from the preserved original only in the translation collision block (original module blob `6d5073bcacbda70f00e93dbd6a5fb33595c21335`; candidate module blob `459d02ddb3054261aa61444cba28d4ff5482a3c8`). The durable service was not switched or reloaded.
+- Teddy approved one saved-evidence follow-up this turn, capped at the 14 remaining Codex attempts and 1,800 seconds. It has not started: `/run/stage11-codex/runner.sock` is absent and no dedicated Stage11 Codex runner is active. No model/ASR request, queue update, NAS/Jellyfin write, or publication occurred.
+- Next: make the dedicated CT108 Codex runner socket available, then perform that single continuation from a fresh private run copy. Keep the result private while unresolved evidence remains.
 
 ---
 
