@@ -1,3 +1,14 @@
+## 2026-12-08 KST — retired dashboard candidate read-only manifest/Compose parity PASS (NO DEPLOY)
+
+The built candidate was inspected against the exact current base using temporary `--network=none --read-only` containers. Only the intended files differ: `/app/teddy_subtitle_status.py`, `/app/templates/teddy-subtitle-status.js`, and `/app/templates/index.html`; each hash matches its isolated source. Status CSS and 15 protected UI/runtime files are unchanged. Image runtime configuration and platform fields are identical.
+
+All 18 Compose inputs identified by the running container plus its environment file exist and render successfully. The effective current Compose service matches the live container for image, name, restart, user, workdir, entrypoint/command, port 58000→5000, mounts, environment, and resolved `missav-dlp-web_default` network. The hypothetical candidate changes only the image tag. Input fingerprint: `8ae07565a925d82c07e326f429fd29dddab6e8cf80190de2e752061bc2f859a9`. The original image tag and digest remain available as the default Compose restore target; the original container is still running.
+
+The status timer is active, but its service currently runs only the generation exporter. Review exporter and receipt helper are absent from `/usr/local/libexec`. The canonical service adds a single `ExecStartPost`; the timer is unchanged. The exporter reads SQLite in read-only/query-only mode and writes one allowlisted status JSON under the existing `ReadWritePaths`. It was not installed or executed.
+
+**Boundary:** Candidate image remains unpromoted; live dashboard is unchanged. No unit, timer, status JSON, queue, media, NAS or Jellyfin change occurred. Under DLSS-001, image promotion needs a separate explicit GO after this parity review. The concrete next operation is to install the two review helper files, add the one `ExecStartPost`, run the existing oneshot once, and recreate only `missav-dlp-web` on the candidate image; the timer and all Compose mounts/network/environment remain unchanged.
+
+---
 ## 2026-12-08 KST — Stage11 retired dashboard candidate image BUILD=PASS; original Downloader restored (NO DEPLOY)
 
 Teddy separately approved one fresh candidate build after the first attempt failed because the current web image's `templates/index.html` lacked the new subtitle count IDs. The live template and Stage11 canonical template differ semantically only in three operations in the subtitle status block: replace the context sentence, rename the Stage11 generated counter ID/label, and add the Stage12 canonical-publication counter. The status CSS content is identical after line-ending normalization. Canonical template SHA-256: `3b28b01c5fe410674d44c12f6d172a5015e84da9e4a7d37639bae658c2acef95`.
@@ -8,7 +19,7 @@ Teddy separately approved one fresh candidate build after the first attempt fail
 
 **State and boundary:** Candidate image exists but is not deployed. The current live dashboard still does not show the new `retired` counter. The service/container image, Compose definition, status exporter service/timer, queues, media, NAS and Jellyfin were not changed. The one-time build/recovery GO is consumed.
 
-**Next:** Perform read-only candidate manifest and approved live UI/API/Compose parity review. If it passes, request a separate explicit GO before promoting the image or connecting the Review status exporter/systemd timer. Do not run another image build under the consumed approval.
+**Next:** Read-only image/UI/Compose parity passed. The live dashboard is still unchanged. A combined candidate image promotion plus Review status exporter/unit connection is the next operational decision and requires a separate explicit GO; no additional build is needed under the consumed build GO.
 
 ---
 ## 2026-12-08 KST — retired dashboard image 후보 실패 및 운영 복구 완료
