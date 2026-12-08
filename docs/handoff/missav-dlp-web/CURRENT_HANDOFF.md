@@ -4,7 +4,7 @@
 
 - A bounded, isolated continuation reached `PRIVATE_PROVISIONAL_SRT_READY`, producing hash-verified Japanese and Korean review SRTs with matching timestamps, no parser errors, and no overlaps. It used 14 of 28 Codex attempts and started 4 targeted ASR requests.
 - The result remains review-only: 41 unresolved uncertainty items and 6 post-translation audio requests remain; `stage12_publish_eligible=false`.
-- The retry exposed a `translation result collision`: the GPU-held continuation tried to rewrite an already verified translation result because translation reuse was disabled for this continuation mode. An isolated runner enabled the existing exact-result validation path and completed; the durable Stage11 runner has not yet been changed.
+- The retry exposed a `translation result collision`: the GPU-held continuation tried to rewrite an already verified translation result because translation reuse was disabled for this continuation mode. An isolated runner enabled the existing exact-result validation path and completed; the deployed durable runner remains unchanged pending PR review and a separate runtime rollout.
 - The isolated run made no shared queue transition and no NAS/Jellyfin write. The previously published Review track remains unchanged.
 - The canonical repo does not track the private batch runner, so the common fix is in shared `teddy_discovery_stage11_v2d.py`: reuse only a non-symlink result whose bytes exactly match the current validated serialization; symlinks and differing bytes still fail with a collision.
 - Draft source branch: `codex/stage11-idempotent-translation-reuse`. This is unmerged and undeployed. This source-only change did not run ASR/Codex, change queue state, or touch services, NAS, or Jellyfin.
