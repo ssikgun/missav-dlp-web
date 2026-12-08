@@ -1,3 +1,11 @@
+## 2026-12-08 KST — CAWB-039 Review 게시 버전 구분
+
+- 이미 게시된 한국어 `.Review.ko.srt`는 앞선 837개 버전입니다. 이번 correction04/05의 JA/KO 각 838개 파일은 사설 산출물이며 해시가 서로 같지만, 기존 Review 트랙을 교체하지 않았습니다.
+- 따라서 현재 사용 가능한 것은 기존 한국어 Review 트랙이고, 최신 838개 사설 revision은 NAS/Jellyfin에 아직 없습니다. 41개 미확정 때문에 final Stage12 eligibility도 계속 false입니다.
+- 새 revision을 나중에 교체 게시할 때는 이전 Review 파일을 보존하고 no-overwrite receipt/hash 경로를 사용합니다. 이번에는 게시·교체하지 않았습니다.
+
+---
+
 ## 2026-12-08 KST — CAWB-039 및 공통 보류 lifecycle
 
 - CAWB-039는 자막이 없는 상태가 아닙니다. JA/KO 검토 SRT 각 838개가 있고 기존 Review 트랙도 게시되어 있습니다. 현재 `UNRESOLVED`는 최종 정확도 미통과를 뜻하며, 새 자막 생성이 진행 중이거나 전체 대기열을 막는다는 뜻은 아닙니다.
