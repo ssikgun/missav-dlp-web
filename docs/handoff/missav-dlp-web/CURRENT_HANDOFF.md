@@ -1,3 +1,13 @@
+## 2026-12-08 KST — held draft reused and published as optional Review track
+
+**S11-MVP001 / IN_PROGRESS.**
+
+- An existing private continuation had already reached `PRIVATE_PROVISIONAL_SRT_READY`; stored JA and KO SRTs each contain 837 cues and match their recorded hashes. That continuation used 46 Codex requests and made 0 targeted Whisper requests. Do not rerun it.
+- With Teddy's one-title approval, the existing no-overwrite Stage12 Review path published the Korean draft as a separate optional `.Review.ko.srt`. Jellyfin reported `REVIEW_TRACK_VISIBLE` and recognized the optional Korean SubRip stream. No canonical subtitle was replaced; the JA draft remains private.
+- The generation queue remains `UNRESOLVED` by design so the earlier VM122 GPU-headroom failure stays auditable. The current dashboard separates this from Review visibility: Stage11 generated 6 / held 1; Review visible 7. No model or ASR run and no queue-state transition occurred during publication.
+- Next: keep the original hold record, reuse the published review track, and avoid repeating ASR/Codex unless a specific correction is approved. Investigate the VM122 runtime threshold only if another run needs fresh ASR.
+
+---
 ## 2026-12-08 KST — Stage11 retired dashboard live activation PASS
 
 Teddy's separate `1번 승인` authorized the bounded candidate image promotion and status exporter connection after the read-only parity review.
