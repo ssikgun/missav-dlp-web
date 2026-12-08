@@ -1,3 +1,17 @@
+## 2026-12-08 KST — retired 자막 현황판 운영 반영 PASS
+
+**S11-MVP001 / IN_PROGRESS.** Teddy의 별도 `1번 승인` 범위에서 parity를 통과한 후보 image와 Review exporter 연결을 적용했습니다.
+
+- `/usr/local/libexec/teddy_discovery_stage12_review_receipts.py`와 `/usr/local/libexec/stage11_review_status_export.py`를 정본 해시로 설치했습니다. 기존 `teddy-subtitle-v2-status.service`에는 `ExecStartPost` 한 줄만 추가했고 timer 파일은 변경하지 않았습니다. `systemctl daemon-reload` 및 oneshot 실행 성공; timer는 `active`입니다.
+- `review-queue-status.json` 갱신 결과 `status=available`, `visible=6`, `retired=0`. exporter는 receipt DB를 `mode=ro`/`query_only`로 읽고 allowlisted summary만 기록합니다. 덮어쓰기 전 상태 JSON과 기존 unit을 `/var/lib/stage11-review/web-retired-dashboard-activation-20261208/`에 보존했습니다.
+- durable Compose override `/var/lib/stage11-review/web-retired-dashboard-activation-20261208/compose.override.yaml`로 `missav-dlp-web`만 `stage11-web-status:retired-candidate-8c02988-20261208-r2` (`sha256:5a15f884226949d1532ea53faa05410b5f2c3e6e2fe5b0574c48f8894490a801`)로 재생성했습니다. `--no-deps --force-recreate --pull never --no-build`를 사용했고 새 빌드는 없었습니다.
+- 현재 container `95e51dfab209266f1cb2e634c85a74d63caf15857749d958d0da40c7ac2ae810`는 candidate image로 `running`. 19개 Compose 입력이 모두 존재하고 재렌더 parity에서 user/env/workdir/command/ports/mounts/network/restart 모두 일치했습니다. 14 mounts, `missav-dlp-web_default`, port 58000→5000 유지; 다른 세 컨테이너 ID도 그대로입니다. 원본 image tag/digest와 원래 Compose 복구 경로는 보존했습니다.
+- 사전·사후 queue 확인: persistent task 0, MP4 queue JSON 0, fresh retry 0; FFmpeg/yt-dlp/build process와 active task locks 0. NAS/Jellyfin, 미디어, 자막, 자동 다운로드 설정은 변경하지 않았습니다.
+- post-deploy root HTTP 302(login redirect). 로그인 정보 없는 subtitle API GET은 401을 반환해 인증 세션 내부의 시각 검수는 하지 않았습니다. 적용된 API/JS/template 해시는 후보 smoke와 비교한 승인 source 해시와 일치합니다.
+
+**현재 결과:** downloader의 자막 현황판에 Review 상태 feed와 `retired` 카운터 연결이 적용됐습니다. 현재 값은 visible 6, retired 0입니다. 추가 image build나 운영 변경은 필요하지 않습니다.
+
+---
 ## 2026-12-08 KST — retired dashboard 후보 image·Compose 읽기 전용 parity PASS (NO DEPLOY)
 
 **S11-MVP001 / IN_PROGRESS.** 후보 image를 base와 임시 `--network=none --read-only` 검사 컨테이너에서 대조했습니다. 임시 컨테이너는 자동 제거됐고 후보 image는 운영에 올리지 않았습니다.
@@ -8,7 +22,7 @@
 - 원래 image tag `stage11-web-status:ct108-generation-status-20261207`와 ID `sha256:a47034b8759761db2d52f2b0dfc4daa8398d49b137769a089d5371d2486b0ffe`가 남아 있습니다. 기본 Compose 입력은 계속 이 원래 image를 가리켜 단일 서비스 old-image 복구 경로가 확인됩니다. 현재 동일 container는 `running`입니다.
 - **Dashboard data 연결 선행 조건:** 기존 status timer는 `active`지만 unit은 generation exporter만 실행합니다. Review exporter와 receipt module은 `/usr/local/libexec`에 없습니다. 정본 unit은 기존 `ExecStartPost` 한 줄만 추가하며 timer 내용은 동일합니다. Review exporter는 SQLite `mode=ro`/`query_only`로 counter를 읽고 허용된 `stage12-runtime/review-queue-status.json`만 기록하도록 설계됐습니다. 실제 실행이나 status JSON write는 하지 않았습니다.
 
-**경계/다음:** parity 확인만 했습니다. 운영 image, systemd unit, status JSON, queue, NAS/Jellyfin은 변경하지 않았고 실제 현황판은 아직 갱신되지 않았습니다. DLSS-001은 후보 promotion 전에 별도 explicit GO를 요구합니다. 다음 운영 묶음은 승인 후 두 review helper 파일 설치, service의 `ExecStartPost` 1줄 적용, 기존 timer를 유지하며 oneshot으로 summary 생성 확인, 그리고 candidate image로 `missav-dlp-web` 단일 서비스만 교체하는 작업입니다.
+**결과/경계:** Teddy의 별도 `1번 승인`을 받아 아래 최신 운영 반영 기록대로 후보 image와 Review exporter를 적용했습니다. 별도 승인 없는 추가 빌드·서비스 확장·자막/미디어 작업은 하지 않았습니다.
 
 ---
 ## 2026-12-08 KST — retired 현황판 후보 image BUILD=PASS, 기존 운영 컨테이너 복구 (NO DEPLOY)
