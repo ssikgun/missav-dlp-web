@@ -1,3 +1,15 @@
+## 2026-12-08 KST — bounded held-item correction produced a provisional revision
+
+**S11-MVP001 / IN_PROGRESS.**
+
+- A bounded, isolated continuation reached `PRIVATE_PROVISIONAL_SRT_READY`, producing hash-verified Japanese and Korean review SRTs with matching timestamps, no parser errors, and no overlaps. It used 14 of 28 Codex attempts and started 4 targeted ASR requests.
+- The result remains review-only: 41 unresolved uncertainty items and 6 post-translation audio requests remain; `stage12_publish_eligible=false`.
+- The retry exposed a `translation result collision`: the GPU-held continuation tried to rewrite an already verified translation result because translation reuse was disabled for this continuation mode. An isolated runner enabled the existing exact-result validation path and completed; the durable Stage11 runner has not yet been changed.
+- The isolated run made no shared queue transition and no NAS/Jellyfin write. The previously published Review track remains unchanged.
+- Next: carry validation-backed translation reuse into the common Stage11 held-continuation path. Keep the candidate private until the remaining evidence and a supported Review replacement entrypoint are resolved.
+
+---
+
 ## 2026-12-08 KST — held draft reused and published as optional Review track
 
 **S11-MVP001 / IN_PROGRESS.**
