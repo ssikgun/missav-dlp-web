@@ -1,3 +1,15 @@
+## 2026-12-08 KST — CAWB-039 six-cue evidence triage (private candidate)
+
+- Exact join by original ASR source ID: 41 unresolved rows = 41 unique IDs; 6 post-translation requests = 6 unique IDs; intersection 0; total 47 unique source IDs. No duplicate counting.
+- ① Source is confirmed by baseline and stored targeted ASR; two translation-only edits are in private candidate `/var/tmp/s11-cawb039-six-cue-review-20261208`: `asr-000708` (00:42:32.076–00:42:34.336), `asr-000709` (00:42:35.736–00:42:36.976). JA SRT is unchanged.
+- ② `asr-000349` (00:18:57.952–00:19:06.272) has a specific lexical conflict between baseline and stored targeted ASR. A different 15-second window 00:19:00–00:19:15 is proposed; pending one user approval. Maximum: 1 targeted Whisper request and, only if needed to adjudicate the saved result, 1 Codex call.
+- ③ Human listening is needed for `asr-000359` (00:19:41.100–00:19:41.620), `asr-000692` (00:41:45.992–00:41:47.512), and `asr-000712` (00:42:42.836–00:42:44.116): saved baseline and targeted transcriptions conflict or remain fragmentary.
+- ④ No confirmed noise-only false positive among the six; every stored targeted window contains speech.
+- No new Whisper or Codex call was made during triage. Four of the six are not yet resolved: one awaits the bounded alternate-window decision and three require human listening. The other 41 unique source IDs remain unchanged.
+- The private candidate is not publish-eligible. Existing 837-cue Korean Review track, prior 838-cue private outputs, NAS, Jellyfin, and shared queue remain unchanged. No whole-title rerun or publication occurred.
+
+---
+
 ## 2026-12-08 KST — CAWB-039 Review 게시 버전 구분
 
 - 이미 게시된 한국어 `.Review.ko.srt`는 앞선 837개 버전입니다. 이번 correction04/05의 JA/KO 각 838개 파일은 사설 산출물이며 해시가 서로 같지만, 기존 Review 트랙을 교체하지 않았습니다.
