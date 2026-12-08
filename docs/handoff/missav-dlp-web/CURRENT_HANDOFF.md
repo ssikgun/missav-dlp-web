@@ -4,9 +4,11 @@
 
 기존 publisher, Stage12 batch, Stage12 replacement smoke를 CT108의 별도 `/tmp` overlay와 파일/Jellyfin 모의 객체에서 실행해 통과했고 Python 컴파일 및 `git diff --check`도 통과했습니다. 임시 시험 파일은 삭제했습니다. 별도 검증 프로그램이나 새 모델/ASR 실행은 없습니다.
 
-**운영 미적용:** CT108의 실제 private runner SHA-256 `e0289cb41b9d6414a18bbca13a29c3cf42351b3a3501f83288792805f15f6218`는 그대로입니다. Stage11 Normal Mode도 CT108 SHA `5e885d5a2ef17cc56029e6afecc497aa9854fcdeacc3bfa41d083a9214357e31`과 이 후보 정본 SHA `98aff0ecdcbf7c3db870762ae4f4cd9797066c71c0ce2490f621e81577112e04`가 다릅니다. 정본 dependency를 overlay했을 때만 batch smoke가 통과했으므로 source sync 전에는 CT108 적용을 진행하지 않습니다. 서비스는 읽기 시 inactive였고, 시작·설정 변경, NAS/Jellyfin·대기열·현황판 쓰기는 없었습니다. 커밋은 현재 로컬 worktree에만 있으며 GitHub에는 push하지 않았습니다.
+**운영 미적용:** CT108의 실제 private runner SHA-256 `e0289cb41b9d6414a18bbca13a29c3cf42351b3a3501f83288792805f15f6218`는 그대로입니다. Stage11 Normal Mode도 CT108 SHA `5e885d5a2ef17cc56029e6afecc497aa9854fcdeacc3bfa41d083a9214357e31`과 이 후보 정본 SHA `98aff0ecdcbf7c3db870762ae4f4cd9797066c71c0ce2490f621e81577112e04`가 다릅니다. 비교한 Stage12 batch/replacement/publisher 모듈도 모두 불일치하고 canonical `teddy_discovery_stage12_review_receipts.py`는 CT108에 없습니다. 따라서 정본 dependency를 overlay했을 때만 batch smoke가 통과했으며 source sync 전에는 CT108 적용을 진행하지 않습니다.
 
-다음은 실제 CT108 checkout과 필요한 정본 dependency 차이를 정리하고 status exporter 연결을 읽기 전용으로 대조하는 것입니다. 그 결과가 일치한 뒤에도 운영 source sync와 단일 작품 시험은 별도 승인 단계입니다. 세부 사항과 SHA는 [Stage11 ACTIVE_WORK](../../governance/stage11/ACTIVE_WORK.md) 최상단 기록을 확인하세요.
+현황 exporter 코드도 연결되지 않았습니다. CT108 status oneshot은 generation exporter만 실행하며 `retired`를 집계하지 않고, 별도 Review exporter는 없습니다. status timer는 `active`, generation runner와 status oneshot은 조회 당시 `inactive`였습니다. `systemctl show/cat`, SHA, 파일 내용만 읽었으며 서비스/timer 설정, NAS/Jellyfin, 대기열, 자막과 현황판은 변경하지 않았습니다. 두 로컬 커밋은 worktree에만 있고 GitHub에는 push하지 않았습니다.
+
+다음은 전체 정본을 기준으로 CT108 격리 source sync 후보와 `retired` 현황판 연결안을 정리하는 것입니다. 운영 checkout·timer·status exporter 적용과 단일 작품 실행은 별도 승인 단계입니다. 세부 사항과 SHA는 [Stage11 ACTIVE_WORK](../../governance/stage11/ACTIVE_WORK.md) 최상단 기록을 확인하세요.
 
 ---
 
