@@ -1,3 +1,15 @@
+## 2026-12-08 KST — Stage12 Review retirement 후보 연결 완료
+
+후보 커밋 `27af6afcde50f71d725cfb0088fc8d31c3e1634f`에 proof-bound Review retirement 연결을 담았습니다. Stage12 신규 최종 게시와 승인된 자막 교체가 정확한 final SHA/크기·원본 지문·Jellyfin 한국어 SubRip 인식을 확인한 뒤에만 최초 `PUBLISHED` receipt가 소유한 `.Review.ko.srt`를 정리합니다. 재호출은 완료된 교체의 final 증거를 다시 확인해 retirement를 이어갑니다. 일반 최종 자막의 no-overwrite/교체 경계는 유지했습니다.
+
+기존 publisher, Stage12 batch, Stage12 replacement smoke를 CT108의 별도 `/tmp` overlay와 파일/Jellyfin 모의 객체에서 실행해 통과했고 Python 컴파일 및 `git diff --check`도 통과했습니다. 임시 시험 파일은 삭제했습니다. 별도 검증 프로그램이나 새 모델/ASR 실행은 없습니다.
+
+**운영 미적용:** CT108의 실제 private runner SHA-256 `e0289cb41b9d6414a18bbca13a29c3cf42351b3a3501f83288792805f15f6218`는 그대로입니다. Stage11 Normal Mode도 CT108 SHA `5e885d5a2ef17cc56029e6afecc497aa9854fcdeacc3bfa41d083a9214357e31`과 이 후보 정본 SHA `98aff0ecdcbf7c3db870762ae4f4cd9797066c71c0ce2490f621e81577112e04`가 다릅니다. 정본 dependency를 overlay했을 때만 batch smoke가 통과했으므로 source sync 전에는 CT108 적용을 진행하지 않습니다. 서비스는 읽기 시 inactive였고, 시작·설정 변경, NAS/Jellyfin·대기열·현황판 쓰기는 없었습니다. 커밋은 현재 로컬 worktree에만 있으며 GitHub에는 push하지 않았습니다.
+
+다음은 실제 CT108 checkout과 필요한 정본 dependency 차이를 정리하고 status exporter 연결을 읽기 전용으로 대조하는 것입니다. 그 결과가 일치한 뒤에도 운영 source sync와 단일 작품 시험은 별도 승인 단계입니다. 세부 사항과 SHA는 [Stage11 ACTIVE_WORK](../../governance/stage11/ACTIVE_WORK.md) 최상단 기록을 확인하세요.
+
+---
+
 ## 2026-12-07 KST — Review receipt/index 코드 후보 인계
 
 정본 후보에 proof-bound receipt index, RETIRED 우선 queue 판정 helper, read-only `retired` 카운터 exporter, 구형 dashboard summary 호환을 추가했습니다. 최초 `PUBLISHED`만 retirement eligible이고 `SKIPPED_EXISTING_KO`만 있는 파일은 자동 제거할 수 없습니다.

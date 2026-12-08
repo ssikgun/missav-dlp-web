@@ -1,3 +1,17 @@
+## 2026-12-08 KST — Stage12 Review retirement 연결 후보 통합
+
+**후보 커밋:** `27af6afcde50f71d725cfb0088fc8d31c3e1634f`. `S11-MVP001` / `IN_PROGRESS`와 계약 v2.3.1은 유지합니다. 이번 단계는 정본 후보와 모의 시험만이며 운영 적용은 아닙니다.
+
+- CT108의 실제 `teddy_discovery_stage12_review_track.py`를 정본 경로에 추가하고, Review receipt callback을 keyword 계약에 맞췄습니다. 큐 drain은 canonical receipt helper로 위임해 proof별 상태를 SQLite read-only 경로로 판정합니다.
+- Review 자막은 별도 `.Review.ko.srt`로만 게시하고 source size/mtime을 확인합니다. Stage12 신규 최종 게시와 승인된 교체는 final SHA/크기, source 지문, exact Jellyfin 한국어 SubRip 인식을 확인한 뒤 proof에 묶인 최초 `PUBLISHED` Review만 exact-path/no-follow 방식으로 정리합니다. 기존 최종 자막 게시·교체 보호는 유지하며, Review 정리 실패는 최종 완료를 취소하지 않고 `PENDING_*`으로 남깁니다. 이미 완료된 교체도 재호출 시 최종 증거를 다시 확인해 정리를 재개할 수 있습니다.
+- 기존 publisher, Stage12 batch, Stage12 replacement smoke를 격리 CT108 overlay에서 실행해 통과했고 변경 Python 파일을 컴파일했습니다. Review 게시 원본지문, 게시 뒤 retirement 연결, 임시 fixture에서의 정확한 정리 및 반복 호출을 확인했습니다. `git diff --check`도 통과했습니다. 별도 검증 프로그램, 새 모델/ASR 호출은 없습니다.
+- **실제 CT108 경로와 정본은 아직 다릅니다.** 읽기 전용으로 확인한 private runner SHA-256은 `e0289cb41b9d6414a18bbca13a29c3cf42351b3a3501f83288792805f15f6218`이며 이번 작업에서 변경하지 않았습니다. 실제 `teddy_discovery_stage11_normal_mode.py` SHA-256 `5e885d5a2ef17cc56029e6afecc497aa9854fcdeacc3bfa41d083a9214357e31`은 후보 정본 `98aff0ecdcbf7c3db870762ae4f4cd9797066c71c0ce2490f621e81577112e04`와 다릅니다. smoke는 정본 Normal Mode를 임시 overlay했을 때 통과했습니다. 따라서 이 커밋 파일만 CT108에 복사하거나 운영 후보로 간주하면 안 됩니다.
+- 서비스는 확인 시 `inactive`였으며 시작/중지/설정 변경하지 않았습니다. NAS, Jellyfin, 대기열, 기존 자막과 현황판에는 쓰지 않았습니다. 이 커밋은 GitHub에 push하지 않았습니다.
+
+**다음:** 별도 승인 전까지 운영 경로를 바꾸지 않습니다. 후속 구현 전에 CT108 실제 checkout과 정본 의존 파일 차이를 정리하고 status exporter/service 연결을 대조해야 합니다. 이후 source sync·회귀 시험·단일 작품 운영 시험은 각각의 승인 범위에서 진행합니다.
+
+---
+
 ## 2026-12-07 KST — Review receipt index 및 상태 코드 후보
 
 **정본 코드 후보:** proof별 불변 Review receipt와 `RETIRED` 상태 판정·상태 내보내기 경로를 추가했습니다.
