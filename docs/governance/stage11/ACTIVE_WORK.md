@@ -1,3 +1,12 @@
+## 2026-12-08 KST — CAWB-039 evidence refinement: hold without same-source retry
+
+- The six preserved post-translation requests are all `PRESERVED_FOR_TARGETED_REVIEW_WITH_AUDIO_EVIDENCE`, each linked to one source key. CAWB-039 does not lack ASR evidence.
+- The saved-evidence continuation reproduced the existing 838-cue JA/KO SRTs with 0 new Codex calls and 0 Whisper requests. Repeating the same source windows has no demonstrated benefit.
+- Keep CAWB-039 `UNRESOLVED` and retain the existing Review track. Do not start another automatic pass for this title unless a focused review establishes that the recorded audio window missed the utterance or a person supplies new evidence.
+- Common rule: after a source has been examined and uncertainty remains, stop automatic retries and retain the review draft; use a different evidence source only when there is a concrete gap to address. This avoids burning calls to reproduce the same result.
+
+---
+
 ## 2026-12-08 KST — CAWB-039 saved-evidence 재개 결과 (보류 유지)
 
 **S11-MVP001 / IN_PROGRESS.**
