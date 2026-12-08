@@ -1,3 +1,13 @@
+## 2026-12-08 KST — 후보 웹 이미지 fresh GO 수령, maintenance gate 미승인
+
+Teddy가 현재 웹 image를 base로 Dashboard API/UI 두 파일만 바꾸는 격리 후보 이미지 빌드에 `응`으로 승인했습니다. 승인 범위는 no-network candidate build와 기존 status smoke이며, 운영 image 교체는 아닙니다.
+
+- DLSS-001 v1.0.4는 Docker image 빌드 중 공유 작업과 충돌하지 않도록 현재 `missav-dlp-web`을 빌드 동안 정지하고, daemon 완료를 확인한 뒤 동일 컨테이너를 명시적으로 재시작하도록 요구합니다. 승인 직전 합의한 범위는 컨테이너 기동/재생성 및 운영 전환 제외였으므로, 필요한 정지·재시작을 임의로 포함하지 않았습니다.
+- 따라서 candidate Docker build는 시작하지 않았고 `missav-dlp-web`, status timer/unit, 운영 image를 건드리지 않았습니다. API/UI 후보 두 파일과 서비스/exporter payload는 `/tmp/stage11-retired-dashboard-candidate-9eb7bc1/`에서 대기 중입니다.
+- 다음은 실제 빌드 전 최신 DLSS idle/resource/restart preflight를 확인하고, 이를 통과하면 `missav-dlp-web` 단독의 짧은 maintenance stop과 동일 컨테이너 재시작까지 포함해 별도 GO를 받아야 합니다. 이 승인은 candidate build/검사만을 위한 것이며 image 교체는 여전히 별도 승인입니다.
+
+---
+
 ## 2026-12-08 KST — `retired` 현황판 연결 후보 파일 준비, 웹 이미지 공백 확인
 
 **S11-MVP001 / IN_PROGRESS, 계약 v2.3.1 유지. 후보 파일만 준비했으며 운영 적용은 하지 않았습니다.**

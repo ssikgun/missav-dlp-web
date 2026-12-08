@@ -1,3 +1,11 @@
+## 2026-12-08 KST — 후보 image build 승인 수령, maintenance 중단 범위 대기
+
+Teddy가 현 `stage11-web-status:ct108-generation-status-20261207` image를 base로 API/UI 두 파일만 교체하는 no-network 후보 빌드와 기존 status smoke를 승인했습니다. 그러나 DLSS-001 v1.0.4는 모든 Docker image 빌드 동안 Downloader 단독 정지와, daemon-side 완료를 확인한 뒤 같은 원래 컨테이너를 다시 시작하는 절차를 요구합니다. 앞서 합의한 후보 작업 범위에는 컨테이너 기동/재생성 및 운영 전환이 포함되지 않았으므로 빌드하지 않았고 live `missav-dlp-web`은 건드리지 않았습니다.
+
+후보 source/payload는 `/tmp/stage11-retired-dashboard-candidate-9eb7bc1/`에 준비되어 있습니다. 다음 단계는 최신 DLSS preflight를 확인한 후 `missav-dlp-web` 단독 maintenance stop·same-container restart까지 포함한 build-only GO를 별도로 받는 것입니다. image 교체나 status unit/timer 변경은 포함되지 않습니다.
+
+---
+
 ## 2026-12-08 KST — `retired` 현황판 연결 후보 준비 및 실제 웹 이미지 차이
 
 CT108의 비활성 후보 payload는 `/tmp/stage11-retired-dashboard-candidate-9eb7bc1/`에 있습니다. status service/timer, 두 status exporter와 의존 receipt 모듈, 그리고 updated Dashboard API/UI source를 정본에서 복사했고 7개 파일의 SHA-256이 원본과 모두 일치했습니다. 후보 service는 기존 generation exporter 뒤에 `stage11_review_status_export.py`를 실행하도록 연결되어 있습니다.
