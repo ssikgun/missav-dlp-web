@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 import json
 from pathlib import Path
+from runpy import run_path
 import sqlite3
 from tempfile import TemporaryDirectory
 
@@ -10,30 +11,36 @@ from teddy_subtitle_status import build_status_snapshot
 
 
 def write_generation_status(path, *, status, updated_at, counts,
-                           current_dvd_id=None, next_dvd_id=None):
+                           current_dvd_id=None, next_dvd_id=None,
+                           execution_failed_count=None,
+                           execution_failed_unresolved_count=None):
     statuses = (
         "PENDING", "RUNNING", "GENERATED", "PUBLISHED",
         "FAILED_RETRYABLE", "FAILED_TERMINAL", "UNRESOLVED",
         "SKIPPED_EXISTING_KO",
     )
     service_active = status in {"running", "starting", "finishing"}
-    path.write_text(
-        json.dumps({
-            "schema_version": 1,
-            "updated_at": updated_at,
-            "status": status,
-            "service_active": service_active,
-            "service_state": "active" if service_active else "inactive",
-            "timer_active": False,
-            "timer_state": "inactive",
-            "counts": {key: counts.get(key, 0) for key in statuses},
-            "current_dvd_id": current_dvd_id,
-            "next_dvd_id": next_dvd_id,
-            "latest_generated_dvd_id": None,
-            "last_activity_at": updated_at,
-        }),
-        encoding="utf-8",
-    )
+    payload = {
+        "schema_version": 1,
+        "updated_at": updated_at,
+        "status": status,
+        "service_active": service_active,
+        "service_state": "active" if service_active else "inactive",
+        "timer_active": False,
+        "timer_state": "inactive",
+        "counts": {key: counts.get(key, 0) for key in statuses},
+        "current_dvd_id": current_dvd_id,
+        "next_dvd_id": next_dvd_id,
+        "latest_generated_dvd_id": None,
+        "last_activity_at": updated_at,
+    }
+    if execution_failed_count is not None:
+        payload["execution_failed_count"] = execution_failed_count
+    if execution_failed_unresolved_count is not None:
+        payload["execution_failed_unresolved_count"] = (
+            execution_failed_unresolved_count
+        )
+    path.write_text(json.dumps(payload), encoding="utf-8")
 
 
 def write_db(path, rows):
@@ -77,6 +84,21 @@ def write_db(path, rows):
 
 
 def main():
+    exporter = run_path(
+        "deploy/stage11-normal/stage11_generation_status_export.py"
+    )
+    is_execution_failure = exporter["_is_explicit_execution_failure"]
+    assert is_execution_failure(
+        "UNRESOLVED",
+        "TARGETED_ASR_EXECUTION_OR_CLEANUP_FAILED_VM122_REMOTE_GPU_HEADROOM_LOST",
+    ) is True
+    assert is_execution_failure("UNRESOLVED", "UNKNOWN_REASON") is False
+    assert is_execution_failure(
+        "GENERATED",
+        "TARGETED_ASR_EXECUTION_OR_CLEANUP_FAILED_VM122_REMOTE_GPU_HEADROOM_LOST",
+    ) is False
+    assert is_execution_failure("FAILED_RETRYABLE", "UNKNOWN_REASON") is True
+
     with TemporaryDirectory(
         prefix="subtitle-status-smoke-"
     ) as raw:
@@ -110,6 +132,8 @@ def main():
                 "UNRESOLVED": 1,
             },
             next_dvd_id="BBB-001",
+            execution_failed_count=1,
+            execution_failed_unresolved_count=1,
         )
 
         idle = build_status_snapshot(
@@ -124,6 +148,9 @@ def main():
         assert idle["review_queue"]["retired"] == 3
         assert idle["remaining"] == 1
         assert idle["unresolved"] == 1
+        assert idle["generation_queue"]["execution_failed_count"] == 1
+        assert idle["generation_queue"]["execution_failed_unresolved_count"] == 1
+        assert idle["generation_queue"]["unresolved_unclassified_count"] == 0
         assert idle["heartbeat"]["present"] is False
 
         review_status.write_text(

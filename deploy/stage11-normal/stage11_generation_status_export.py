@@ -26,6 +26,9 @@ KNOWN_STATUSES = (
     "UNRESOLVED",
     "SKIPPED_EXISTING_KO",
 )
+_EXECUTION_FAILURE_UNRESOLVED_REASON_PREFIXES = (
+    "TARGETED_ASR_EXECUTION_OR_CLEANUP_FAILED_",
+)
 
 
 def _unit_state(unit_name):
@@ -54,6 +57,17 @@ def _safe_title_id(value):
     return value
 
 
+def _is_explicit_execution_failure(status, reason):
+    if status in {"FAILED_RETRYABLE", "FAILED_TERMINAL"}:
+        return True
+    return (
+        status == "UNRESOLVED"
+        and type(reason) is str
+        and any(reason.startswith(prefix)
+                for prefix in _EXECUTION_FAILURE_UNRESOLVED_REASON_PREFIXES)
+    )
+
+
 def _snapshot():
     uri = QUEUE_DB.resolve().as_uri() + "?mode=ro"
     with sqlite3.connect(uri, uri=True, timeout=5) as connection:
@@ -64,6 +78,22 @@ def _snapshot():
         ):
             if status in counts:
                 counts[status] = int(count)
+        reason_counts = connection.execute(
+            """SELECT status, last_transition_reason, COUNT(*)
+               FROM stage12_rollout_titles
+               GROUP BY status, last_transition_reason"""
+        ).fetchall()
+        execution_failed_unresolved_count = sum(
+            int(count)
+            for status, reason, count in reason_counts
+            if status == "UNRESOLVED"
+            and _is_explicit_execution_failure(status, reason)
+        )
+        execution_failed_count = (
+            counts["FAILED_RETRYABLE"]
+            + counts["FAILED_TERMINAL"]
+            + execution_failed_unresolved_count
+        )
         rows = [
             {
                 "dvd_id": _safe_title_id(dvd_id),
@@ -102,7 +132,7 @@ def _snapshot():
         )
     elif pending:
         status = "waiting" if timer_active else "unscheduled"
-    elif counts["FAILED_RETRYABLE"] or counts["FAILED_TERMINAL"]:
+    elif execution_failed_count:
         status = "attention"
     else:
         status = "idle"
@@ -120,6 +150,8 @@ def _snapshot():
         "timer_active": timer_active,
         "timer_state": timer_state,
         "counts": counts,
+        "execution_failed_count": execution_failed_count,
+        "execution_failed_unresolved_count": execution_failed_unresolved_count,
         "current_dvd_id": running[0]["dvd_id"] if running else None,
         "next_dvd_id": pending[0]["dvd_id"] if pending else None,
         "latest_generated_dvd_id": (

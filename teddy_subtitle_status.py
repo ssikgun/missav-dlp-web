@@ -157,6 +157,28 @@ def load_generation_queue_summary(path, *, now_epoch):
             if type(value) is not int or value < 0:
                 return None
             counts[status] = value
+        failed_status_count = (
+            counts["FAILED_RETRYABLE"] + counts["FAILED_TERMINAL"]
+        )
+        execution_failed_unresolved_count = payload.get(
+            "execution_failed_unresolved_count", 0
+        )
+        if (type(execution_failed_unresolved_count) is not int
+                or execution_failed_unresolved_count < 0
+                or execution_failed_unresolved_count > counts["UNRESOLVED"]):
+            return None
+        execution_failed_count = payload.get(
+            "execution_failed_count",
+            failed_status_count + execution_failed_unresolved_count,
+        )
+        if (type(execution_failed_count) is not int
+                or execution_failed_count < (
+                    failed_status_count + execution_failed_unresolved_count
+                )):
+            return None
+        unresolved_unclassified_count = (
+            counts["UNRESOLVED"] - execution_failed_unresolved_count
+        )
         updated = _parse_timestamp(payload.get("updated_at"))
         if updated is None:
             return None
@@ -193,6 +215,9 @@ def load_generation_queue_summary(path, *, now_epoch):
             "latest_generated_dvd_id": safe_id("latest_generated_dvd_id"),
             "last_activity_at": last_activity,
             "counts": counts,
+            "execution_failed_count": execution_failed_count,
+            "execution_failed_unresolved_count": execution_failed_unresolved_count,
+            "unresolved_unclassified_count": unresolved_unclassified_count,
         }
     except (OSError, ValueError, TypeError, UnicodeError):
         return None

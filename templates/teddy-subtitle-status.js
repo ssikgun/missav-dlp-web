@@ -94,16 +94,26 @@
         }
 
         const counts = generation ? (generation.counts || {}) : {};
-        const failed = Object.keys(counts).reduce(function (sum, key) {
+        const failedByStatus = Object.keys(counts).reduce(function (sum, key) {
             return key.indexOf('FAILED') === 0
                 ? sum + number(counts[key])
                 : sum;
         }, 0);
+        const failed = generation
+            && Number.isInteger(generation.execution_failed_count)
+            && generation.execution_failed_count >= failedByStatus
+            ? number(generation.execution_failed_count)
+            : failedByStatus;
+        const unresolved = generation
+            && Number.isInteger(generation.unresolved_unclassified_count)
+            && generation.unresolved_unclassified_count >= 0
+            ? number(generation.unresolved_unclassified_count)
+            : number(counts.UNRESOLVED);
         byId('subtitle-count-generated').textContent = number(counts.GENERATED);
         byId('subtitle-count-pending').textContent = number(counts.PENDING);
         byId('subtitle-count-retryable').textContent = number(counts.RUNNING);
-        byId('subtitle-count-terminal').textContent = failed;
-        byId('subtitle-count-unresolved').textContent = number(counts.UNRESOLVED);
+        byId('subtitle-count-execution-failed').textContent = failed;
+        byId('subtitle-count-unresolved').textContent = unresolved;
         const stage12 = data.stage12_publication;
         byId('subtitle-count-stage12-published').textContent = stage12
             && Number.isInteger(stage12.recorded_published)
@@ -112,6 +122,12 @@
             : '-';
 
         const review = data.review_queue;
+        byId('subtitle-count-review-visible').textContent = review
+            && Number.isInteger(review.visible)
+            && review.visible >= 0
+            ? number(review.visible)
+            : '-';
+        byId('subtitle-count-correction-pending').textContent = '—';
         let footText = '생성 상태 갱신: '
             + formatTime(generation && generation.updated_at)
             + ' · 마지막 대기열 변경: '
@@ -120,6 +136,7 @@
             footText += ' · Stage11 자동 실행 타이머: '
                 + (generation.timer_active ? '활성' : '비활성 (' + generation.timer_state + ')');
         }
+        footText += ' · 교정 대기: 별도 구조화 기록 없음';
         if (review) {
             footText += ' · 검토본 게시/표시(별도 단계): Jellyfin 표시 '
                 + number(review.visible)

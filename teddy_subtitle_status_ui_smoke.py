@@ -39,10 +39,12 @@ def main():
         'id="subtitle-status-panel"',
         'id="subtitle-status-badge"',
         'id="subtitle-count-generated"',
+        'id="subtitle-count-review-visible"',
         'id="subtitle-count-stage12-published"',
         'id="subtitle-count-pending"',
         'id="subtitle-count-retryable"',
-        'id="subtitle-count-terminal"',
+        'id="subtitle-count-execution-failed"',
+        'id="subtitle-count-correction-pending"',
         'id="subtitle-count-unresolved"',
     ):
         require(token in template, token)
@@ -53,6 +55,11 @@ def main():
     require('data-file-management-view="subtitle-status"' in template,
             "subtitle status tab missing from File Management")
     require("Stage11 검토본 생성" in template, "STAGE11_GENERATION_LABEL")
+    require("검토 자막 있음 (최종 아님)" in template,
+            "REVIEW_COPY_NOT_FINAL_LABEL")
+    require("실행 실패" in template, "EXECUTION_FAILURE_LABEL")
+    require("교정 대기 (구조화 근거 없음)" in template,
+            "CORRECTION_PENDING_REQUIRES_EVIDENCE")
     require("Stage12 정본 게시 완료 기록" in template, "STAGE12_PUBLICATION_CONTEXT")
     require("data-file-management-panel=\"subtitle-status\"" in template,
             "subtitle status panel must be under File Management")
@@ -71,6 +78,14 @@ def main():
     )
     require("stage12_publication" in script and "recorded_published" in script,
             "STAGE12_PUBLICATION_STATUS")
+    require("review.visible" in script,
+            "REVIEW_COPY_COUNT_REQUIRES_VISIBLE_REVIEW_TRACK")
+    require("generation.execution_failed_count" in script,
+            "EXECUTION_FAILURE_COUNT_FROM_EXPLICIT_REASON")
+    require("generation.unresolved_unclassified_count" in script,
+            "UNRESOLVED_NOT_ASSUMED_CORRECTION")
+    require("교정 대기: 별도 구조화 기록 없음" in script,
+            "CORRECTION_PENDING_NOT_INFERRED")
     require("review.retired" in script,
             "REVIEW_RETIRED_STATUS")
     require(
