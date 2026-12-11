@@ -206,6 +206,21 @@ class V2DExecutionLimits:
 
 
 _ACTIVE_V2D_BUDGET = contextvars.ContextVar("stage11_v2d_budget", default=None)
+# Set only while an existing canonical translation part is matched against its
+# stored receipt (reuse-only, no model call). Other stages are unaffected.
+_EXISTING_PART_RECEIPT_REUSE = contextvars.ContextVar(
+    "stage11_v2d_existing_part_receipt_reuse", default=False,
+)
+
+
+def _has_non_missing_os_error(error: BaseException) -> bool:
+    """True when the failure chain holds a permission/I/O error, not absence."""
+    item, seen = error, 0
+    while item is not None and seen < 16:
+        if isinstance(item, OSError) and not isinstance(item, FileNotFoundError):
+            return True
+        item, seen = item.__cause__ or item.__context__, seen + 1
+    return False
 
 
 class _V2DRunBudget:
@@ -2362,6 +2377,11 @@ def _stage_bound_native_invoke(invoke: Callable, current_settings: HermesExecuti
                 evidence = receipt["hermes_execution_settings"]
                 stored = _settings_object_from_evidence(evidence)
             except Exception as error:
+                # While reusing an existing canonical translation part, keep a
+                # permission/I/O failure (and its cause) instead of reporting it
+                # as an unverifiable receipt. Absent/damaged receipts still hold.
+                if _EXISTING_PART_RECEIPT_REUSE.get() and _has_non_missing_os_error(error):
+                    raise
                 raise V2DHold("NATIVE_STAGE_RECEIPT_SETTINGS_UNVERIFIABLE") from error
             if prompt_raw != prompt or stored.evidence() != evidence:
                 raise V2DHold("NATIVE_STAGE_RECEIPT_INPUT_OR_SETTINGS_MISMATCH")
@@ -3373,12 +3393,12 @@ def _is_part_receipt_missing_or_invalid(error: BaseException) -> bool:
     File permission, other I/O and unexpected executor failures keep their
     original type so they are not reported as a receipt problem.
     """
+    if _has_non_missing_os_error(error):
+        return False
     chain, item = [], error
     while item is not None and len(chain) < 16:
         chain.append(item)
         item = item.__cause__ or item.__context__
-    if any(isinstance(item, OSError) and not isinstance(item, FileNotFoundError) for item in chain):
-        return False
     if isinstance(error, (json.JSONDecodeError, KeyError)):
         # Stored receipt is not JSON or lacks a required field.
         return True
@@ -3511,6 +3531,7 @@ def translate_ja_master(
                 if isinstance(error.__cause__, FileNotFoundError):
                     raise V2DHold("EXISTING_TRANSLATION_PART_RECEIPT_MISSING_OR_INVALID") from error
                 raise
+            reuse_token = _EXISTING_PART_RECEIPT_REUSE.set(True)
             try:
                 part = invoke(prompt, part_dir, "part-" + str(expected.part_index).zfill(4), validator,
                               hermes_settings=hermes_settings, reuse_only=True)
@@ -3518,6 +3539,8 @@ def translate_ja_master(
                 if not isinstance(error, V2DError) and _is_part_receipt_missing_or_invalid(error):
                     raise V2DHold("EXISTING_TRANSLATION_PART_RECEIPT_MISSING_OR_INVALID") from error
                 raise
+            finally:
+                _EXISTING_PART_RECEIPT_REUSE.reset(reuse_token)
         else:
             part_dir = _private_child(stage, part_dir_name, create=not reuse_only)
             part = invoke(prompt, part_dir, "part-" + str(expected.part_index).zfill(4), validator,

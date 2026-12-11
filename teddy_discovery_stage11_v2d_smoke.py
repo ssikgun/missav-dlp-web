@@ -26,6 +26,7 @@ from teddy_discovery_stage11_ja_master_smoke import (
 )
 from teddy_discovery_stage11_utterance_groups import build_utterance_review_plan
 from teddy_discovery_stage11_utterance_groups_smoke import _review_set as _group_fixture
+import teddy_discovery_stage11_controller as stage11_controller
 from teddy_discovery_stage11_controller import (
     Stage11ControllerArtifactError,
     Stage11ControllerError,
@@ -250,18 +251,14 @@ class ReceiptOfflineInvoke(OfflineInvoke):
     Like the Native executor, a stored receipt is replayed only for the exact
     prompt and reuse mode never executes. model_calls counts fake executions.
     """
-    def __init__(self, *, read_error=None, **kwargs):
+    def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.model_calls = 0
-        self.read_error = read_error
 
     def __call__(self, prompt, directory, label, validator, *, hermes_settings, reuse_only=False):
-        # Error types/messages mirror NativeNormalFirstPass.invoke and
-        # controller._read_private_file in reuse mode.
+        # Error types/messages mirror NativeNormalFirstPass.invoke in reuse mode.
         receipt_path = Path(directory) / (label + ".offline-receipt.json")
         if label.startswith("part-") and receipt_path.exists():
-            if self.read_error is not None:
-                raise Stage11ControllerArtifactError("artifact cannot be opened safely") from self.read_error
             stored = json.loads(receipt_path.read_text(encoding="utf-8"))
             if stored["prompt"] != prompt.decode("utf-8"):
                 raise Stage11ControllerArtifactError("native receipt is detached from its stored prompt")
@@ -918,8 +915,8 @@ def main():
         receipt_path = next(stage.glob("part-stage-*/part-*.offline-receipt.json"))
         canonical = {path: path.read_bytes() for path in stage.iterdir() if path.is_file()}
 
-        def retry_with_receipts(**executor_options):
-            executor = ReceiptOfflineInvoke(**executor_options)
+        def retry_with_receipts():
+            executor = ReceiptOfflineInvoke()
             try:
                 _, retried = translate_ja_master(
                     result.master, invoke=executor, hermes_settings=settings,
@@ -948,19 +945,42 @@ def main():
             receipt_path.write_bytes(receipt_raw)
             receipt_path.chmod(0o600)
 
-        # A permission failure while reading an existing receipt is a system
-        # error, not a missing/mismatched receipt: keep its original type.
+        # Through the real _stage_bound_native_invoke wrapper: a permission
+        # failure reading an existing part receipt is a system error, not an
+        # unverifiable/missing receipt. Keep the original error and cause, make
+        # no execution, and leave the existing part bytes untouched.
+        native_receipt = receipt_path.parent / "part-0000-attempt-1.receipt.json"
+        native_receipt.write_bytes(b"{}")
+        native_receipt.chmod(0o600)
         permission_error = PermissionError(13, "synthetic permission denied")
+        original_reader = stage11_controller._read_private_file
+
+        def denied_reader(path, *, max_bytes):
+            if Path(path) == native_receipt:
+                # Same wrapping as controller._read_private_file on os.open failure.
+                raise Stage11ControllerArtifactError("artifact cannot be opened safely") from permission_error
+            return original_reader(path, max_bytes=max_bytes)
+
+        owner = FakeNativeInvokeOwner()
+        stage11_controller._read_private_file = denied_reader
         try:
-            retry_with_receipts(read_error=permission_error)
+            bound, _ = _stage_bound_native_invoke(owner.invoke, settings)
+            translate_ja_master(
+                result.master, invoke=bound, hermes_settings=settings,
+                staging_root=staging, claim_token=16,
+            )
         except V2DError as error:
-            raise AssertionError("RECEIPT_PERMISSION_ERROR_MISCLASSIFIED:" + str(error)) from error
+            raise AssertionError("WRAPPED_RECEIPT_PERMISSION_ERROR_MISCLASSIFIED:" + str(error)) from error
         except Stage11ControllerArtifactError as error:
-            require(error.__cause__ is permission_error, "RECEIPT_PERMISSION_ERROR_ORIGINAL_CAUSE")
+            require(error.__cause__ is permission_error, "WRAPPED_RECEIPT_PERMISSION_ERROR_CAUSE_PRESERVED")
         else:
-            raise AssertionError("RECEIPT_PERMISSION_ERROR_NOT_RAISED")
+            raise AssertionError("WRAPPED_RECEIPT_PERMISSION_ERROR_NOT_RAISED")
+        finally:
+            stage11_controller._read_private_file = original_reader
+            native_receipt.unlink()
+        require(owner.settings_seen == [], "WRAPPED_RECEIPT_PERMISSION_ERROR_NO_EXECUTION")
         require(all(path.read_bytes() == raw for path, raw in canonical.items()),
-                "RECEIPT_PERMISSION_ERROR_KEEPS_EXISTING_PART")
+                "WRAPPED_RECEIPT_PERMISSION_ERROR_KEEPS_EXISTING_PART")
     print("S11_V2D_OFFLINE_SMOKE=PASS")
 
 
