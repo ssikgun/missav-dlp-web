@@ -15,7 +15,37 @@ from teddy_discovery_stage12_inventory import Stage12HoldingsInventory, build_su
 from teddy_discovery_stage12_rollout import Stage12RolloutStateStore
 from teddy_discovery_stage12_review_track import DURABLE_PRIVATE_REVIEW_QUEUE, drain_private_review_queue
 from teddy_discovery_stage11_review_status import main as export_status
-from teddy_discovery_subtitle import validate_canonical_holding
+from teddy_discovery_asr import ASRValidationError
+from teddy_discovery_asr_transcriber import FullTitleASRValidationError
+from teddy_discovery_subtitle import CanonicalHoldingValidationError, validate_canonical_holding
+
+# Deterministic, title-scoped rejections. These happen before the title is
+# claimed (RUNNING), so without parking they would leave it PENDING and the tick
+# would re-pick it every run, never admitting another title. Transient source or
+# transport failures are deliberately not listed: they keep the title PENDING.
+TITLE_SCOPED_BASELINE_ERRORS = (
+    ASRValidationError, FullTitleASRValidationError, CanonicalHoldingValidationError,
+)
+
+
+def park_before_running(store, title, *, reason, error_type=None, video_format=None):
+    """PENDING -> FAILED_RETRYABLE for a title rejected before any claim.
+
+    FAILED_RETRYABLE is not selected by the tick (PENDING only) and the reason
+    is not in the private-batch resume allow-list, so it is not auto re-picked.
+    """
+    state = store.get(title)
+    provenance = {"stage11_durable_tick": True, "phase": "before_running"}
+    if error_type is not None:
+        provenance["error_type"] = error_type
+    if video_format is not None:
+        provenance["video_format"] = video_format
+    store.transition(
+        title, "FAILED_RETRYABLE", reason=reason,
+        expected_from="PENDING", expected_sequence=state.transition_sequence,
+        provenance=provenance,
+    )
+    print("PARKED", title, "FAILED_RETRYABLE", reason, flush=True)
 
 
 def main():
@@ -54,6 +84,22 @@ def main():
 
     baseline = root / "baselines" / title / "baseline-asr-v1.json"
     if not baseline.exists():
+        # Reject a non-MP4 or invalid canonical holding before the GPU preflight
+        # and the media copy; the baseline transcriber only accepts canonical MP4.
+        try:
+            video = validate_canonical_holding(resolve(title), title)
+        except CanonicalHoldingValidationError as error:
+            park_before_running(
+                store, title, reason="STAGE11_TICK_BASELINE_REJECTED_" + type(error).__name__,
+                error_type=type(error).__name__,
+            )
+            return
+        if video.video_format != "mp4":
+            park_before_running(
+                store, title, reason="STAGE11_TICK_NON_MP4_HOLDING",
+                video_format=video.video_format,
+            )
+            return
         baseline.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         worker = BoundedTargetedASRTransport(request_timeout_seconds=900)
         worker.read_only_preflight()
@@ -63,9 +109,16 @@ def main():
             temp_root=str(root / "targeted-asr-media"), require_disk_backed=True,
             reserve_bytes=ASR_MEDIA_TEMP_RESERVE_BYTES,
         )
-        result = build_baseline_adapter(
-            holding_resolver=resolve, source_provider=source, whisper=worker,
-        )(validate_canonical_holding(resolve(title), title))
+        try:
+            result = build_baseline_adapter(
+                holding_resolver=resolve, source_provider=source, whisper=worker,
+            )(video)
+        except TITLE_SCOPED_BASELINE_ERRORS as error:
+            park_before_running(
+                store, title, reason="STAGE11_TICK_BASELINE_REJECTED_" + type(error).__name__,
+                error_type=type(error).__name__, video_format=video.video_format,
+            )
+            return
         with tempfile.NamedTemporaryFile(dir=baseline.parent, delete=False) as handle:
             handle.write(serialize_asr_result(result))
             handle.flush()

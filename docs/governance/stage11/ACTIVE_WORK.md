@@ -1,3 +1,13 @@
+## 2026-12-11 KST — durable tick non-MP4 정체 수정 (시험 사본, 미적용)
+
+**S11-MVP001 / IN_PROGRESS.**
+
+- 읽기 전용 확인: 운영 큐에는 현재 `PENDING` 제목이 없고 non-.mp4 `PENDING`도 없으며, 최근 tick 기록에 같은 오류가 반복되지는 않았습니다. 즉 이 정체는 아직 실제로 일어나지 않았고 non-MP4 제목이 들어오면 일어날 수 있는 위험입니다.
+- 수정(시험 사본 `claude/ct108-canonical-sync-20261211`에만 적용, 운영 미적용): `teddy_discovery_stage11_durable_tick`이 베이스라인 전에 정규 홀딩 형식을 확인해 `mp4`가 아니면 `PENDING`에서 `FAILED_RETRYABLE`(reason `STAGE11_TICK_NON_MP4_HOLDING`)로 옮기고, 제목 단위의 결정적 베이스라인 거부(`ASRValidationError`, `FullTitleASRValidationError`, `CanonicalHoldingValidationError`)도 `STAGE11_TICK_BASELINE_REJECTED_<오류형>`으로 옮깁니다. 일시적 소스/전송 오류는 그대로 `PENDING`에 두고 예외를 올립니다. 이 reason은 private-batch 재개 허용 목록에 없어 자동 재선택되지 않고 다음 tick이 새 제목을 입장시킵니다.
+- 새 가짜 자료 시험 `teddy_discovery_stage11_durable_tick_smoke.py`와 기존 5개, 거버넌스 검사 통과. 운영 적용은 Teddy 승인 후 별도로 합니다.
+
+---
+
 ## 2026-12-11 KST — CT108 운영 코드를 정본으로 올리는 브랜치 (로컬 검증, 미게시)
 
 **S11-MVP001 / IN_PROGRESS.**

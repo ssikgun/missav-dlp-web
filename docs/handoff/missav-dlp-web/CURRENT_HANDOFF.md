@@ -1,3 +1,14 @@
+## 2026-12-11 KST — durable tick non-MP4 정체 수정 (시험 사본, 미적용)
+
+**S11-MVP001 / IN_PROGRESS.** 앞선 같은 날짜 항목의 "수정 보류" 항목을 갱신합니다.
+
+- 읽기 전용 확인(상태 DB는 `mode=ro`, rollback 저널이라 쓰기 없음): `PENDING` 0건, non-.mp4 `PENDING` 0건. `teddy-subtitle-v2.service` 기록은 2026-12-07부터 1,225회 완료, 실패 3회였고 오류는 오디오 디코드 실패(non-MP4 아님)로 같은 오류가 반복된 흔적은 없습니다.
+- 수정은 `teddy_discovery_stage11_durable_tick.py`에만 있습니다. 베이스라인이 아직 없는 제목은 GPU preflight와 미디어 복사 전에 정규 홀딩 형식을 확인해 non-MP4이면 `FAILED_RETRYABLE`(`STAGE11_TICK_NON_MP4_HOLDING`)로 옮기고 정상 종료합니다. 베이스라인 호출이 제목 단위의 결정적 거부(`ASRValidationError`, `FullTitleASRValidationError`, `CanonicalHoldingValidationError`)로 실패해도 `STAGE11_TICK_BASELINE_REJECTED_<오류형>`으로 옮깁니다. 일시적 소스/전송 오류는 옮기지 않고 `PENDING`에서 다시 시도합니다.
+- 시험: `teddy_discovery_stage11_durable_tick_smoke.py`(가짜 자료)가 이미 `PENDING`인 `.ts`, 신규 `.ts` 입장, `.mp4`의 결정적 거부, 일시 오류 유지 네 경우를 확인합니다. 수정 전 코드에서는 같은 `.ts`가 tick을 예외로 끝냈습니다.
+- 남은 일: 운영 적용(운영은 후보 소스 사본의 tick을 씁니다)과 현황판의 새 reason 표시 확인은 Teddy 승인 후 별도로 합니다.
+
+---
+
 ## 2026-12-11 KST — CT108 정본 동기화 브랜치와 non-MP4 재시도 확인
 
 **S11-MVP001 / IN_PROGRESS. Teddy 승인 없이 GitHub 게시, CT108 시험 사본, 라이브 적용은 하지 않았습니다.**
