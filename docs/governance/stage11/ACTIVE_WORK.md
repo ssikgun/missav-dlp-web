@@ -1,3 +1,17 @@
+## 2026-12-11 KST — CT108 운영 코드를 정본으로 올리는 브랜치 (로컬 검증, 미게시)
+
+**S11-MVP001 / IN_PROGRESS.**
+
+- 현재 상태: PR #2(`13098813`)와 PR #3(`5f6dbb29`)은 Git에는 있지만 CT108 운영본에는 아직 없습니다. 운영본(`04e8e867`)이 정본이 되도록 작업 브랜치 `claude/ct108-canonical-sync-20261211`을 만들었고, 이 브랜치는 아직 GitHub에 올리지 않았습니다.
+- 브랜치 커밋: `34e0e4f1`(PR #2 split-translation receipt reuse를 CT108 v2d 위에 다시 적용), `64d78a04`(설치된 CT108 v2·review-pilot 유닛 기록), `b9124b17`(`v2d_independent_recovery_smoke`를 Codex v2d 런타임에 맞춤), `3ec04c85`(`stage12_batch_smoke`의 non-MP4 구간을 Codex 큐 경로 확인으로 교체). 시험 쪽만 바꿨고 운영 코드는 바꾸지 않았습니다.
+- 로컬 시험 5개 통과: `v2d_smoke`, `v2d_independent_recovery_smoke`, `stage12_replacement_smoke`, `subtitle_publish_smoke`, `stage12_batch_smoke`. 가짜 자료와 권한 없는 사용자로 돌렸고 운영 경로·서비스·DB·NAS·Jellyfin·모델·네트워크는 쓰지 않았습니다. 이것은 코드/시험 PASS이며 제품 품질이나 운영 PASS가 아닙니다.
+- 알려진 시험 불일치: `v2d_independent_recovery_smoke`는 이 CT108 합치기 이전, outside-span 승격 커밋(`03b30599`)부터 이미 실패하고 있었습니다. 지금 시험은 outside-span이 아닌 정렬된 external-only 큐 픽스처로 같은 확인 항목을 유지합니다.
+- 확인한 사항(읽기만, 실행 안 함): Codex 큐 경로에서 MP4가 아닌 제목은 `run_private_batch`가 `FAILED_RETRYABLE`(reason `ValueError`)로 기록하며 자동으로 다시 집어 가지 않고 다른 제목을 막지 않습니다. 그러나 `teddy_discovery_stage11_durable_tick`에서는 이 검사에 닿기 전에 베이스라인 단계에서 먼저 실패해, 제목이 `PENDING`으로 남아 새 제목 입장을 막을 수 있습니다. 자세한 근거는 CURRENT_HANDOFF의 같은 날짜 항목을 봅니다. 코드는 바꾸지 않았고 수정 방법만 제안했습니다.
+- 남은 일(각각 Teddy 승인 필요): ① 이 브랜치를 GitHub에 올리기, ② CT108 시험 사본에서 확인, ③ 라이브 적용. 보류: `teddy_discovery_stage12_bulk_runner`의 옛 Hermes 경로 정리, 위 non-MP4 `PENDING` 정체 문제의 수정 여부.
+- 계약 문서(PROJECT_CONTRACT, Stage11 계약)는 이번에 고치지 않았습니다.
+
+---
+
 ## 2026-12-08 KST — CAWB-039 six-cue evidence triage (private candidate)
 
 - Exact join by original ASR source ID: 41 unresolved rows = 41 unique IDs; 6 post-translation requests = 6 unique IDs; intersection 0; total 47 unique source IDs. No duplicate counting.
