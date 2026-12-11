@@ -26,7 +26,11 @@ from teddy_discovery_stage11_ja_master_smoke import (
 )
 from teddy_discovery_stage11_utterance_groups import build_utterance_review_plan
 from teddy_discovery_stage11_utterance_groups_smoke import _review_set as _group_fixture
-from teddy_discovery_stage11_controller import Stage11ControllerError
+import teddy_discovery_stage11_controller as stage11_controller
+from teddy_discovery_stage11_controller import (
+    Stage11ControllerArtifactError,
+    Stage11ControllerError,
+)
 from teddy_discovery_asr import ASRSegment
 from teddy_discovery_targeted_second_evidence import (
     TargetedSecondEvidenceWindowResult,
@@ -239,6 +243,43 @@ class OfflineInvoke:
             return validator(json.dumps(response, ensure_ascii=False).encode())
 
         raise AssertionError("unexpected offline executor stage: " + label)
+
+
+class ReceiptOfflineInvoke(OfflineInvoke):
+    """OfflineInvoke plus a minimal prompt-bound receipt for translation parts.
+
+    Like the Native executor, a stored receipt is replayed only for the exact
+    prompt and reuse mode never executes. model_calls counts fake executions.
+    """
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.model_calls = 0
+
+    def __call__(self, prompt, directory, label, validator, *, hermes_settings, reuse_only=False):
+        # Error types/messages mirror NativeNormalFirstPass.invoke in reuse mode.
+        receipt_path = Path(directory) / (label + ".offline-receipt.json")
+        if label.startswith("part-") and receipt_path.exists():
+            stored = json.loads(receipt_path.read_text(encoding="utf-8"))
+            if stored["prompt"] != prompt.decode("utf-8"):
+                raise Stage11ControllerArtifactError("native receipt is detached from its stored prompt")
+            return validator(stored["output"].encode("utf-8"))
+        if reuse_only:
+            raise Stage11ControllerArtifactError("completed first-pass output lacks an execution receipt")
+        self.model_calls += 1
+        outputs = []
+
+        def capture(raw):
+            outputs.append(raw)
+            return validator(raw)
+
+        result = super().__call__(prompt, directory, label, capture,
+                                  hermes_settings=hermes_settings, reuse_only=False)
+        if label.startswith("part-"):
+            receipt_path.write_text(json.dumps({
+                "prompt": prompt.decode("utf-8"), "output": outputs[-1].decode("utf-8"),
+            }, ensure_ascii=False), encoding="utf-8")
+            receipt_path.chmod(0o600)
+        return result
 
 
 class OfflineTargetedRunner:
@@ -739,6 +780,208 @@ def main():
         )
         require(result.state == "CLEAN_SRT_READY", "FIXED_64_FALLBACK_READY")
         require(any(label.startswith("part-") for label, _ in invoke.calls), "FIXED_64_PART_EXECUTED")
+
+        # A same-job retry (not reuse_only) continues the recorded fallback and
+        # reuses only byte-identical regular files; different bytes or a
+        # symlink (even to identical bytes) fail closed without rewriting.
+        package = _build_translation_package(result.master, 6)
+        stage = staging / stateful_session_id_for_package(package)
+        part_paths = [stage / expected.canonical_filename for expected in
+                      build_stateful_part_plan(package, serialize_stateful_model_input(package)).parts]
+        guarded = [stage / "whole-title-fallback.json", *part_paths,
+                   stage / "stage11-semantic-result.json"]
+        require(all(path.is_file() and not path.is_symlink() for path in guarded),
+                "FIXED_64_RETRY_ARTIFACTS_PRESENT")
+        before = {path: path.read_bytes() for path in guarded}
+
+        def retry_fixed_64():
+            retry = OfflineInvoke()
+            _, retried = translate_ja_master(
+                result.master, invoke=retry, hermes_settings=settings,
+                staging_root=staging, claim_token=6,
+            )
+            return retry, retried
+
+        retry, retried = retry_fixed_64()
+        require(retried.cues == result.translation.cues, "FIXED_64_RETRY_IDENTICAL_REUSED")
+        require(not any(label == "whole-title" for label, _ in retry.calls)
+                and any(label.startswith("part-") for label, _ in retry.calls),
+                "FIXED_64_RETRY_CONTINUES_RECORDED_FALLBACK")
+        require(all(path.read_bytes() == raw for path, raw in before.items()),
+                "FIXED_64_RETRY_NO_REWRITE")
+
+        def expect_collision(reason, marker):
+            try:
+                retry_fixed_64()
+            except V2DHold as error:
+                raise AssertionError(marker + ":HOLD") from error
+            except V2DError as error:
+                require(reason in str(error), marker + ":" + str(error))
+                return
+            raise AssertionError(marker)
+
+        def restore(path):
+            if path.is_symlink():
+                path.unlink()
+            path.write_bytes(before[path])
+            path.chmod(0o600)
+
+        fallback_reason = "fixed-part fallback record is invalid"
+        part_reason = "canonical translation part collision"
+        reasons = {
+            guarded[0]: (fallback_reason, fallback_reason),
+            **{path: (part_reason, part_reason) for path in part_paths},
+            guarded[-1]: ("resumed final translation differs from verified parts",
+                          "translation result collision"),
+        }
+        for path in guarded:
+            different_reason, symlink_reason = reasons[path]
+            path.write_bytes(before[path] + b" ")
+            expect_collision(different_reason, "FIXED_64_RETRY_DIFFERENT_BYTES_REJECTED:" + path.name)
+            restore(path)
+            copy = path.with_name(path.name + ".identical-copy")
+            copy.write_bytes(before[path])
+            path.unlink()
+            path.symlink_to(copy)
+            expect_collision(symlink_reason, "FIXED_64_RETRY_SYMLINK_REJECTED:" + path.name)
+            restore(path)
+            copy.unlink()
+        require(all(path.read_bytes() == raw for path, raw in before.items()),
+                "FIXED_64_REJECTED_RETRY_NO_REWRITE")
+
+    # Targeted ASR after a fixed-64 translation changes the second translation
+    # input. It must get its own session: first-call parts are never reused for
+    # it, and first-call bytes placed under the second session's canonical part
+    # name are rejected instead of being accepted as the changed-input result.
+    with tempfile.TemporaryDirectory(prefix="s11-v2d-parts-targeted-") as tmp:
+        base = Path(tmp)
+        staging = _private_subdir(base, "staging")
+        plan = _plan(False)
+        asr_identity = plan.review_set._source_bundle.asr_result.runtime_identity
+        runner = OfflineTargetedRunner(asr_identity)
+        result = run_v2d_pipeline(
+            plan, invoke=OfflineInvoke(whole_fails=True, needs_audio_evidence=True),
+            hermes_settings=settings, staging_root=staging,
+            output_directory=_private_subdir(base, "output"), claim_token=15,
+            targeted_runner=runner,
+        )
+        require(result.state == "CLEAN_SRT_READY" and runner.calls == 1,
+                "FIXED_64_TARGETED_SECOND_TRANSLATION_READY")
+        second_stage = staging / stateful_session_id_for_package(result.package)
+        fallback_stages = {path.parent for path in staging.glob("*/whole-title-fallback.json")}
+        require(len(fallback_stages) == 2 and second_stage in fallback_stages,
+                "TARGETED_SECOND_INPUT_USES_NEW_SESSION")
+        first_stage = next(path for path in fallback_stages if path != second_stage)
+        require(not any(cue.needs_audio_evidence for cue in result.translation.cues),
+                "TARGETED_SECOND_RESULT_NOT_FIRST_RESULT")
+        part_name = build_stateful_part_plan(
+            result.package, serialize_stateful_model_input(result.package),
+        ).parts[0].canonical_filename
+        first_part = (first_stage / part_name).read_bytes()
+        second_part_path = second_stage / part_name
+        require(first_part != second_part_path.read_bytes(),
+                "TARGETED_SECOND_INPUT_PART_BOUND_TO_INPUT")
+        second_part_path.write_bytes(first_part)
+        try:
+            stale = run_v2d_pipeline(
+                plan, invoke=OfflineInvoke(whole_fails=True, needs_audio_evidence=True),
+                hermes_settings=settings, staging_root=staging,
+                output_directory=_private_subdir(base, "output-retry"), claim_token=15,
+                reuse_only=True, targeted_runner=InvalidOfflineTargetedRunner(asr_identity),
+            )
+        except V2DError as error:
+            require(not isinstance(error, V2DHold)
+                    and "canonical translation part collision" in str(error),
+                    "STALE_FIRST_PART_FOR_SECOND_INPUT_REJECTED:" + str(error))
+        else:
+            raise AssertionError("STALE_FIRST_PART_FOR_SECOND_INPUT_NOT_REJECTED:"
+                                 + str(stale.state) + ":" + str(stale.reason_code))
+
+    # An existing canonical part is reused only through its stored receipt for
+    # the exact prompt: valid receipt -> 0 executions; missing or mismatched
+    # receipt -> HOLD before any execution, with the part left untouched.
+    with tempfile.TemporaryDirectory(prefix="s11-v2d-parts-receipt-") as tmp:
+        base = Path(tmp)
+        staging = _private_subdir(base, "staging")
+        fresh = ReceiptOfflineInvoke(whole_fails=True)
+        result = run_v2d_pipeline(
+            _plan(False), invoke=fresh, hermes_settings=settings,
+            staging_root=staging, output_directory=_private_subdir(base, "output"), claim_token=16,
+        )
+        require(result.state == "CLEAN_SRT_READY"
+                and any(label.startswith("part-") for label, _ in fresh.calls)
+                and fresh.model_calls > 0, "NEW_JOB_PART_EXECUTION_UNCHANGED")
+        stage = staging / stateful_session_id_for_package(_build_translation_package(result.master, 16))
+        receipt_path = next(stage.glob("part-stage-*/part-*.offline-receipt.json"))
+        canonical = {path: path.read_bytes() for path in stage.iterdir() if path.is_file()}
+
+        def retry_with_receipts():
+            executor = ReceiptOfflineInvoke()
+            try:
+                _, retried = translate_ja_master(
+                    result.master, invoke=executor, hermes_settings=settings,
+                    staging_root=staging, claim_token=16,
+                )
+            except V2DHold as hold:
+                return executor, None, str(hold)
+            return executor, retried, None
+
+        executor, retried, hold = retry_with_receipts()
+        require(hold is None and retried.cues == result.translation.cues
+                and executor.model_calls == 0, "VALID_RECEIPT_PART_REUSED_WITHOUT_EXECUTION")
+        receipt_raw = receipt_path.read_bytes()
+        stored = json.loads(receipt_raw)
+        for marker, change in (
+            ("MISSING_RECEIPT", lambda: receipt_path.unlink()),
+            ("MISMATCHED_RECEIPT", lambda: receipt_path.write_text(json.dumps(
+                dict(stored, prompt=stored["prompt"] + " "), ensure_ascii=False), encoding="utf-8")),
+        ):
+            change()
+            executor, retried, hold = retry_with_receipts()
+            require(hold == "EXISTING_TRANSLATION_PART_RECEIPT_MISSING_OR_INVALID"
+                    and executor.model_calls == 0, marker + "_HOLDS_BEFORE_EXECUTION")
+            require(all(path.read_bytes() == raw for path, raw in canonical.items()),
+                    marker + "_KEEPS_EXISTING_PART")
+            receipt_path.write_bytes(receipt_raw)
+            receipt_path.chmod(0o600)
+
+        # Through the real _stage_bound_native_invoke wrapper: a permission
+        # failure reading an existing part receipt is a system error, not an
+        # unverifiable/missing receipt. Keep the original error and cause, make
+        # no execution, and leave the existing part bytes untouched.
+        part_label = receipt_path.name.removesuffix(".offline-receipt.json")
+        native_receipt = receipt_path.parent / f"{part_label}-attempt-1.receipt.json"
+        native_receipt.write_bytes(b"{}")
+        native_receipt.chmod(0o600)
+        permission_error = PermissionError(13, "synthetic permission denied")
+        original_reader = stage11_controller._read_private_file
+
+        def denied_reader(path, *, max_bytes):
+            if Path(path) == native_receipt:
+                # Same wrapping as controller._read_private_file on os.open failure.
+                raise Stage11ControllerArtifactError("artifact cannot be opened safely") from permission_error
+            return original_reader(path, max_bytes=max_bytes)
+
+        owner = FakeNativeInvokeOwner()
+        stage11_controller._read_private_file = denied_reader
+        try:
+            bound, _ = _stage_bound_native_invoke(owner.invoke, settings)
+            translate_ja_master(
+                result.master, invoke=bound, hermes_settings=settings,
+                staging_root=staging, claim_token=16,
+            )
+        except V2DError as error:
+            raise AssertionError("WRAPPED_RECEIPT_PERMISSION_ERROR_MISCLASSIFIED:" + str(error)) from error
+        except Stage11ControllerArtifactError as error:
+            require(error.__cause__ is permission_error, "WRAPPED_RECEIPT_PERMISSION_ERROR_CAUSE_PRESERVED")
+        else:
+            raise AssertionError("WRAPPED_RECEIPT_PERMISSION_ERROR_NOT_RAISED")
+        finally:
+            stage11_controller._read_private_file = original_reader
+            native_receipt.unlink()
+        require(owner.settings_seen == [], "WRAPPED_RECEIPT_PERMISSION_ERROR_NO_EXECUTION")
+        require(all(path.read_bytes() == raw for path, raw in canonical.items()),
+                "WRAPPED_RECEIPT_PERMISSION_ERROR_KEEPS_EXISTING_PART")
     print("S11_V2D_OFFLINE_SMOKE=PASS")
 
 
