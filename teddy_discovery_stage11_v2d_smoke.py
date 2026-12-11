@@ -949,7 +949,8 @@ def main():
         # failure reading an existing part receipt is a system error, not an
         # unverifiable/missing receipt. Keep the original error and cause, make
         # no execution, and leave the existing part bytes untouched.
-        native_receipt = receipt_path.parent / "part-0000-attempt-1.receipt.json"
+        part_label = receipt_path.name.removesuffix(".offline-receipt.json")
+        native_receipt = receipt_path.parent / f"{part_label}-attempt-1.receipt.json"
         native_receipt.write_bytes(b"{}")
         native_receipt.chmod(0o600)
         permission_error = PermissionError(13, "synthetic permission denied")
