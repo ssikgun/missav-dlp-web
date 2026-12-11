@@ -2,7 +2,7 @@
 
 **S11-MVP001 / IN_PROGRESS.** 앞선 같은 날짜 항목의 "수정 보류" 항목을 갱신합니다.
 
-- 읽기 전용 확인(상태 DB는 `mode=ro`, rollback 저널이라 쓰기 없음): `PENDING` 0건, non-.mp4 `PENDING` 0건. `teddy-subtitle-v2.service` 기록은 2026-12-07부터 1,225회 완료, 실패 3회였고 오류는 오디오 디코드 실패(non-MP4 아님)로 같은 오류가 반복된 흔적은 없습니다.
+- 읽기 전용 확인(상태 DB는 `mode=ro`, rollback 저널이라 쓰기 없음): `PENDING` 0건, non-.mp4 `PENDING` 0건. 서버의 v2 tick 서비스 기록은 2026-12-07부터 1,225회 완료, 실패 3회였고 오류는 오디오 디코드 실패(non-MP4 아님)로 같은 오류가 반복된 흔적은 없습니다.
 - 수정은 `teddy_discovery_stage11_durable_tick.py`에만 있습니다. 베이스라인이 아직 없는 제목은 GPU preflight와 미디어 복사 전에 정규 홀딩 형식을 확인해 non-MP4이면 `FAILED_RETRYABLE`(`STAGE11_TICK_NON_MP4_HOLDING`)로 옮기고 정상 종료합니다. 베이스라인 호출이 제목 단위의 결정적 거부(`ASRValidationError`, `FullTitleASRValidationError`, `CanonicalHoldingValidationError`)로 실패해도 `STAGE11_TICK_BASELINE_REJECTED_<오류형>`으로 옮깁니다. 일시적 소스/전송 오류는 옮기지 않고 `PENDING`에서 다시 시도합니다.
 - 시험: `teddy_discovery_stage11_durable_tick_smoke.py`(가짜 자료)가 이미 `PENDING`인 `.ts`, 신규 `.ts` 입장, `.mp4`의 결정적 거부, 일시 오류 유지 네 경우를 확인합니다. 수정 전 코드에서는 같은 `.ts`가 tick을 예외로 끝냈습니다.
 - 남은 일: 운영 적용(운영은 후보 소스 사본의 tick을 씁니다)과 현황판의 새 reason 표시 확인은 Teddy 승인 후 별도로 합니다.
@@ -14,8 +14,8 @@
 **S11-MVP001 / IN_PROGRESS. Teddy 승인 없이 GitHub 게시, CT108 시험 사본, 라이브 적용은 하지 않았습니다.**
 
 ### 상태
-- PR #2(`13098813`)와 PR #3(`5f6dbb29`)은 Git에는 있지만 CT108 운영본에는 아직 없습니다. 운영본(`04e8e867`)을 정본으로 올리는 브랜치 `claude/ct108-canonical-sync-20261211`을 로컬에서 만들었고 아직 GitHub에 올리지 않았습니다.
-- 커밋: `34e0e4f1`, `64d78a04`, `b9124b17`, `3ec04c85`. 앞의 둘은 CT108 쪽 내용이고 뒤의 둘은 이번에 고친 시험입니다.
+- PR #2(`13098813`)와 PR #3(`5f6dbb29`)은 Git에는 있지만 CT108 운영본에는 아직 없습니다. 운영본(`04e8e867`)을 정본으로 올리는 공개용 브랜치 `claude/ct108-canonical-sync-20261211-public`를 로컬에서 만들었습니다. CT108 서버의 유닛 파일(v2 서비스·타이머, review-pilot 서비스 변경분)은 서버에만 두고 이 저장소에는 올리지 않습니다. 이 기록 시점에는 아직 GitHub에 올리지 않았습니다.
+- 커밋: `04e8e867`(운영 코드), `34e0e4f1`, `51cfc83c`, `606d6892`, `9a06668c`(이 기록), `6d7a2abe`(durable tick 수정, 아래 항목), 그리고 맨 위의 기록 정리 커밋. `51cfc83c`와 `606d6892`는 이번에 고친 시험입니다.
 - 시험 5개(`v2d_smoke`, `v2d_independent_recovery_smoke`, `stage12_replacement_smoke`, `subtitle_publish_smoke`, `stage12_batch_smoke`) 모두 통과. 가짜 자료로 권한 없는 사용자가 실행했고 운영 쪽 쓰기는 없습니다. 코드 PASS이며 운영/품질 PASS가 아닙니다.
 - 시험 변경: `independent_recovery`는 `hermes_settings`를 `codex_settings`로 바꾸고, outside-span 승격 이후 달라진 픽스처·empty 증거 의미에 맞췄습니다(확인 항목은 줄이지 않음). `stage12_batch_smoke`의 non-MP4 구간은 폐기된 normal_mode 대신 실제 `run_private_batch`로 `.ts` 제목을 돌려, 작업 디렉터리·베이스라인 ASR·외부 JA·targeted ASR·Codex 이전에 거부되는지와 이웃 제목이 계속 처리되는지, MP4 대조군이 베이스라인에 도달하는지를 확인합니다.
 
@@ -23,7 +23,7 @@
 - `run_private_batch`: 정규 홀딩 형식이 `mp4`가 아니면 `ValueError`(`teddy_discovery_stage11_private_batch.py:542`) → `except`(`:645`)가 `FAILED_RETRYABLE`, reason `ValueError`로 기록(`:704-708`)하고 다음 제목으로 계속 진행합니다(루프 `:495`). 시도 횟수 필드나 대기 시간은 없습니다. 실행 종료 코드는 생성 성공이 없으면 1입니다(`:875`).
 - 자동 재선택 없음: 선택은 `PENDING`만 고릅니다(`teddy_discovery_stage12_batch.py:363`, 호출 `private_batch.py:471`). 상태 전이는 `FAILED_RETRYABLE`에서 `RUNNING`/`FAILED_TERMINAL`/`UNRESOLVED`로 갈 수 있지만(`teddy_discovery_stage12_rollout.py:122`) 시간 기반 재시도는 없습니다.
 - 수동 재개도 거의 불가: `_resume_claim_sequence`는 reason이 `Stage11ControllerValidationError`, `CodexOutputValidationExhausted`, `STAGE11_PRIVATE_V2_INTERRUPTED_REVIEW`인 경우만 허용합니다(`private_batch.py:38-54`). `ValueError`는 해당되지 않아 `.ts`는 사실상 그 상태로 남습니다. Stage12 batch의 명시적 retry(`teddy_discovery_stage12_batch.py:996`, 승인된 순번 필요)는 별도 운영자 경로입니다. 무한 재시도는 아니고, 다른 제목을 막지도 않습니다.
-- **그러나 `durable_tick`에서는 다릅니다.** `teddy_discovery_stage11_durable_tick.py`는 입장 쿼리에 확장자 필터가 없고(`:35-42`; `.ts`도 지원 확장자, `teddy_discovery_organizer.py:15-23`), 새 제목을 `PENDING`으로 만든 뒤 베이스라인이 없으면 먼저 `build_baseline_adapter`를 호출합니다(`:55-68`). 이 호출은 `FullTitleASRTranscriber`가 가장 먼저 MP4 검증으로 실패합니다(`teddy_discovery_asr_transcriber.py:463`, `:166`). 이 실패는 제목을 `RUNNING`으로 옮기기 전이라 제목은 `PENDING`으로 남고 tick이 예외로 종료합니다. 다음 실행(`teddy-subtitle-v2.timer`, 이전 실행 종료 후 5분, `OnUnitInactiveSec=5min`)이 같은 `PENDING` 제목(`:28-31`)을 다시 집고 같은 곳에서 실패합니다. 새 제목 입장은 `if not pending:`(`:33`) 안에서만 일어나므로 이 한 제목이 이후 모든 신규 제목을 막습니다. 시도 상한이 없는 무한 반복이며 `private_batch`의 MP4 검사는 이 경로에서는 닿지 않습니다.
+- **그러나 `durable_tick`에서는 다릅니다.** `teddy_discovery_stage11_durable_tick.py`는 입장 쿼리에 확장자 필터가 없고(`:35-42`; `.ts`도 지원 확장자, `teddy_discovery_organizer.py:15-23`), 새 제목을 `PENDING`으로 만든 뒤 베이스라인이 없으면 먼저 `build_baseline_adapter`를 호출합니다(`:55-68`). 이 호출은 `FullTitleASRTranscriber`가 가장 먼저 MP4 검증으로 실패합니다(`teddy_discovery_asr_transcriber.py:463`, `:166`). 이 실패는 제목을 `RUNNING`으로 옮기기 전이라 제목은 `PENDING`으로 남고 tick이 예외로 종료합니다. 다음 실행(서버의 v2 tick 타이머, 이전 실행이 끝난 뒤 5분 간격; 유닛 파일은 서버에만 있고 이 저장소에는 없음)이 같은 `PENDING` 제목(`:28-31`)을 다시 집고 같은 곳에서 실패합니다. 새 제목 입장은 `if not pending:`(`:33`) 안에서만 일어나므로 이 한 제목이 이후 모든 신규 제목을 막습니다. 시도 상한이 없는 무한 반복이며 `private_batch`의 MP4 검사는 이 경로에서는 닿지 않습니다.
 - 한계: 이 결론은 정적 읽기입니다. 운영 DB에 non-MP4 정규 홀딩이 실제로 있는지는 확인하지 않았습니다.
 - 수정 제안(미적용): (a) 입장 시 정규 홀딩 형식이 `mp4`가 아니면 입장하지 않거나 `UNRESOLVED`로 기록해 `known`에 포함시키기, 또는 (b) tick의 베이스라인 단계에서 MP4 검증 실패를 잡아 `PENDING`에서 `FAILED_RETRYABLE`/`UNRESOLVED`로 전이(`PENDING`에서 허용된 전이, `rollout.py:104-106`)해 대기 칸을 비우기. 두 경우 모두 재개 허용 reason 목록과의 관계, 대시보드 표시를 함께 정해야 하므로 Teddy 결정이 필요합니다.
 
