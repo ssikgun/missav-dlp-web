@@ -662,8 +662,9 @@ def main():
             and all(
                 entry["final_evidence"]["target_relative"]
                 == derive_target_ko_relative(entry["video"])
-                and entry["proof_sha256"]
-                == store.get(entry["dvd_id"]).report_sha256
+                # Review identity comes from the private Review queue, not
+                # from the Stage12 final report path/hash.
+                and "output" not in entry and "proof_sha256" not in entry
                 for entry in review_retirements
             )
             and all(

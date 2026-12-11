@@ -502,6 +502,88 @@ def _private_review_queue_entry(root: Path, title: str, row: dict):
     return output, digest
 
 
+def resolve_registered_review_output(root: str | Path, *, dvd_id: str):
+    """Return the private Review output and V2-D proof SHA queued for a title.
+
+    The Stage12 final report path/hash is never a Review identity. Only the
+    private Review queue row (or its single successful continuation) names the
+    Review output, and the proof bytes on disk must still match that queued
+    SHA. Returns None when no Review output is registered; any duplicate,
+    ambiguous, non-canonical or hash-mismatched record raises so callers
+    preserve the Review file.
+    """
+    root = Path(root)
+    if type(dvd_id) is not str or _TITLE_RE.fullmatch(dvd_id) is None:
+        raise ReviewReceiptError("dvd_id is invalid")
+    database = root / "queue.sqlite3"
+    try:
+        root_info = root.lstat()
+        database_info = database.lstat()
+    except OSError as error:
+        raise ReviewReceiptError("private Review queue cannot be inspected") from error
+    if (not root.is_absolute() or root.resolve(strict=True) != root
+            or not stat.S_ISDIR(root_info.st_mode) or root_info.st_mode & 0o077
+            or not stat.S_ISREG(database_info.st_mode) or database_info.st_mode & 0o077):
+        raise ReviewReceiptError("expected an owner-only private Review queue")
+    if os.name == "posix" and (root_info.st_uid != os.geteuid()
+                               or database_info.st_uid != os.geteuid()):
+        raise ReviewReceiptError("Review queue owner differs from the runner")
+    try:
+        with sqlite3.connect(database.as_uri() + "?mode=ro", uri=True, timeout=5) as connection:
+            connection.execute("PRAGMA query_only = ON")
+            matches = connection.execute(
+                """SELECT status, last_transition_reason, report_path, report_sha256
+                   FROM stage12_rollout_titles WHERE dvd_id=?""",
+                (dvd_id,),
+            ).fetchall()
+    except sqlite3.Error as error:
+        raise ReviewReceiptError("private Review queue cannot be read") from error
+    if len(matches) > 1:
+        raise ReviewReceiptError("private Review queue title is duplicated")
+    if not matches:
+        return None
+    status, reason, report_path, report_sha256 = matches[0]
+    entry = _private_review_queue_entry(root, dvd_id, {
+        "status": status, "last_transition_reason": reason,
+        "report_path": report_path, "report_sha256": report_sha256,
+    })
+    if entry is None:
+        return None
+    output, proof_sha256 = entry
+    proof_raw = _read_regular(output / "v2d-proof-v1.json", max_bytes=_MAX_JSON_BYTES)
+    if sha256(proof_raw).hexdigest() != proof_sha256:
+        raise ReviewReceiptError("queued V2-D proof hash differs from its output")
+    try:
+        proof = json.loads(proof_raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError) as error:
+        raise ReviewReceiptError("queued V2-D proof is malformed") from error
+    if type(proof) is not dict or proof.get("dvd_id") != dvd_id:
+        raise ReviewReceiptError("queued V2-D proof belongs to another title")
+    return output, proof_sha256
+
+
+def retire_registered_review_after_final(
+    root: str | Path, *, dvd_id: str, video: object,
+    source_size_bytes: int, source_mtime_ns: int, final_evidence: dict,
+    final_recognition: object, review_remover,
+) -> str:
+    """Retire the Review track registered in the private queue for a final.
+
+    Missing registrations are preserved and reported; ambiguous or detached
+    registrations raise before any NAS operation is attempted.
+    """
+    entry = resolve_registered_review_output(root, dvd_id=dvd_id)
+    if entry is None:
+        return "NO_REGISTERED_REVIEW_OUTPUT"
+    output, proof_sha256 = entry
+    return retire_review_after_final(
+        output, dvd_id=dvd_id, proof_sha256=proof_sha256, video=video,
+        source_size_bytes=source_size_bytes, source_mtime_ns=source_mtime_ns,
+        final_evidence=final_evidence, final_recognition=final_recognition,
+        review_remover=review_remover,
+    )
+
+
 def drain_private_review_queue(root: str | Path, *, approved_titles,
                                review_runner, timeout_seconds: int = 0) -> dict:
     """Drain only selected provisional titles through a receipt-aware runner.
@@ -671,6 +753,8 @@ __all__ = [
     "ReviewReceiptError",
     "drain_private_review_queue",
     "mark_review_retired",
+    "resolve_registered_review_output",
+    "retire_registered_review_after_final",
     "retire_review_after_final",
     "mark_review_visible",
     "read_review_publication",

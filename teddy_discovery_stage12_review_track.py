@@ -451,18 +451,22 @@ def prepare_final_promotion(*, video, record, nas, final_inspector=None, approve
     return FinalPromotionPlan("REPLACE_EXISTING_FINAL", canonical, payload_sha, witness.sha256)
 
 
-def retire_review_after_final(*, output, dvd_id, proof_sha256, video,
+def retire_review_after_final(*, dvd_id, video,
                               source_size_bytes, source_mtime_ns,
-                              final_evidence, final_recognition, ssh):
-    """Retire one durable proof-bound Review track after Stage12 final checks."""
+                              final_evidence, final_recognition, ssh,
+                              queue_root=None):
+    """Retire one durable proof-bound Review track after Stage12 final checks.
+
+    The Review output and V2-D proof SHA come from the private Review queue,
+    never from the Stage12 final report path/hash.
+    """
     from teddy_discovery_stage12_review_receipts import (
-        retire_review_after_final as retire_bound_receipt,
+        retire_registered_review_after_final,
     )
 
-    return retire_bound_receipt(
-        output,
+    return retire_registered_review_after_final(
+        DURABLE_PRIVATE_REVIEW_QUEUE if queue_root is None else queue_root,
         dvd_id=dvd_id,
-        proof_sha256=proof_sha256,
         video=video,
         source_size_bytes=source_size_bytes,
         source_mtime_ns=source_mtime_ns,

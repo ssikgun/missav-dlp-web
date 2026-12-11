@@ -141,13 +141,10 @@ class Stage12Replacement:
         if self.review_retirement is None:
             return 'NOT_CONFIGURED'
         try:
-            original = self.store.read_replacement_original(dvd_id)
-            if not original.report_path or not original.report_sha256:
-                return 'NO_PROOF_BOUND_REVIEW_RECEIPT'
+            # The Review output/proof are resolved from the private Review
+            # queue; the final report path/hash is not a Review key.
             outcome = self.review_retirement(
-                output=Path(original.report_path).parent,
                 dvd_id=dvd_id,
-                proof_sha256=original.report_sha256,
                 video=checked.video,
                 source_size_bytes=plan['source_fingerprint']['source_size_bytes'],
                 source_mtime_ns=plan['source_fingerprint']['source_mtime_ns'],

@@ -26,7 +26,7 @@ from teddy_discovery_subtitle_replace import (
     expected_replacement_backup_relative,
 )
 from teddy_discovery_subtitle_publish import (
-    SUBTITLE_PUBLISHED, _validated_artifact, SubtitlePublishCollisionError,
+    SUBTITLE_PUBLISHED, SUBTITLE_SKIPPED_EXISTING_KO, _validated_artifact, SubtitlePublishCollisionError,
     SubtitlePublishResult, SubtitleSSHMutator,
 )
 from teddy_discovery_subtitle_publish_smoke import _ssh, LocalScriptRunner
@@ -124,6 +124,56 @@ class Fixture:
 
     def history(self):
         return self.store.replacement_history(self.record.dvd_id)
+
+
+def review_queue(base, f, review_artifact, *, row='GENERATED', claims=1,
+                 publication_state=SUBTITLE_PUBLISHED, queued_sha=None,
+                 receipt_artifact=None):
+    """Fake owner-only private Review queue with proof/receipt/visible files."""
+    root=base.resolve(); dvd=f.record.dvd_id
+    root.mkdir(parents=True); root.chmod(0o700)
+    proof=json.dumps({'dvd_id':dvd,'state':'PRIVATE_PROVISIONAL_SRT_READY'}).encode()
+    proof_sha=hashlib.sha256(proof).hexdigest()
+    outputs=[]
+    for claim in range(1,claims+1):
+        output=root/dvd/str(claim)/'output'
+        output.mkdir(parents=True); output.parent.chmod(0o700)
+        (output/'v2d-proof-v1.json').write_bytes(proof)
+        if row=='UNRESOLVED':
+            ledger=output.parent/'private-continuations'
+            ledger.mkdir()
+            (ledger/'resume-1-finished.json').write_text(json.dumps({
+                'state':'PRIVATE_CONTINUATION_READY',
+                'pipeline_state':'PRIVATE_PROVISIONAL_SRT_READY',
+                'claim_sequence':claim,
+                'output_hashes':{'v2d-proof-v1.json':proof_sha}}))
+        bound=receipt_artifact or review_artifact
+        bound_proof=queued_sha or proof_sha
+        record_review_publication(
+            output,dvd_id=dvd,proof_sha256=bound_proof,video=f.video,
+            source_size_bytes=f.record.source_size_bytes,
+            source_mtime_ns=f.record.source_mtime_ns,
+            publication=SubtitlePublishResult(
+                state=publication_state,
+                target_relative=f.destination.removesuffix('.ko.srt')+'.Review.ko.srt',
+                sha256=bound.sha256,byte_size=bound.byte_size),
+            expected_sha256=bound.sha256,expected_byte_size=bound.byte_size)
+        mark_review_visible(output,dvd_id=dvd,proof_sha256=bound_proof)
+        outputs.append(output)
+    database=root/'queue.sqlite3'
+    with sqlite3.connect(database) as conn:
+        conn.execute('CREATE TABLE stage12_rollout_titles (dvd_id TEXT, status TEXT,'
+                     ' last_transition_reason TEXT, report_path TEXT, report_sha256 TEXT)')
+        if row=='GENERATED':
+            conn.execute('INSERT INTO stage12_rollout_titles VALUES (?,?,?,?,?)',
+                         (dvd,'GENERATED','PRIVATE_PROVISIONAL_SRT_READY',
+                          str(outputs[0]/'v2d-proof-v1.json'),queued_sha or proof_sha))
+        elif row=='UNRESOLVED':
+            conn.execute('INSERT INTO stage12_rollout_titles VALUES (?,?,?,?,?)',
+                         (dvd,'UNRESOLVED','CONTINUATION',None,None))
+    conn.close()
+    database.chmod(0o600)
+    return root,outputs,queued_sha or proof_sha
 
 
 def reject(callback):
@@ -235,45 +285,49 @@ def main():
         assert f.run(execute=True)==final and f.history()==history and f.nas_calls==1 and f.jellyfin_calls==1
         print('PASS=ATOMIC_COMPLETION_HISTORY_AND_IDEMPOTENCE')
 
-        # A completed final replaces only the exact Review bytes owned by its
-        # private publication receipt. The NAS script runs against this local
-        # fixture tree; the same callback can be retried after completion.
+        # A completed final retires only the Review output/V2-D proof that the
+        # private Review queue registered, never the final report path/hash.
+        # The NAS script runs against this local fixture tree.
         review_artifact=generate_korean_srt((SubtitleCue(0,1000,'검토 자막'),))
         review_relative=f.destination.removesuffix('.ko.srt')+'.Review.ko.srt'
         review_path=f.library/review_relative
         review_path.write_bytes(review_artifact.payload)
-        proof_sha=f.initial_state.report_sha256
-        output=Path(f.initial_state.report_path).parent
-        output.parent.chmod(0o700)
-        review_publication=SubtitlePublishResult(
-            state=SUBTITLE_PUBLISHED,
-            target_relative=review_relative,
-            sha256=review_artifact.sha256,
-            byte_size=review_artifact.byte_size,
-        )
-        record_review_publication(
-            output, dvd_id=f.record.dvd_id, proof_sha256=proof_sha,
-            video=f.video, source_size_bytes=f.record.source_size_bytes,
-            source_mtime_ns=f.record.source_mtime_ns,
-            publication=review_publication,
-            expected_sha256=review_artifact.sha256,
-            expected_byte_size=review_artifact.byte_size,
-        )
-        mark_review_visible(output, dvd_id=f.record.dvd_id, proof_sha256=proof_sha)
         review_ssh=_ssh(f.library,LocalScriptRunner())
-        f.owner.review_retirement=lambda **evidence: retire_review_after_final(
-            ssh=review_ssh, **evidence)
-        retired=f.run(execute=True)
-        assert retired['phase']=='COMPLETED'
-        assert retired['review_retirement']==REVIEW_TRACK_RETIRED
-        assert not review_path.exists() and f.target.read_bytes()==f.artifact.payload
+        queues=Path(raw)/'review-queues'
+        queues.mkdir(mode=0o700)
+        def retire_with(queue_root):
+            f.owner.review_retirement=lambda **evidence: retire_review_after_final(
+                ssh=review_ssh, queue_root=queue_root, **evidence)
+            result=f.run(execute=True)
+            assert result['phase']=='COMPLETED' and f.target.read_bytes()==f.artifact.payload
+            return result['review_retirement']
+
+        other=generate_korean_srt((SubtitleCue(0,1000,'다른 검토 자막'),))
+        preserved={
+            'missing':(dict(row=None),'NO_REGISTERED_REVIEW_OUTPUT'),
+            'multiple':(dict(row='UNRESOLVED',claims=2),'PENDING_ReviewReceiptError'),
+            'unowned':(dict(publication_state=SUBTITLE_SKIPPED_EXISTING_KO),
+                       'UNOWNED_REVIEW_TRACK_PRESERVED'),
+            'proof-hash':(dict(queued_sha='e'*64),'PENDING_ReviewReceiptError'),
+            'review-hash':(dict(receipt_artifact=other),'PENDING_'),
+        }
+        for name,(options,expected) in preserved.items():
+            queue_root,outputs,_=review_queue(queues/name,f,review_artifact,**options)
+            outcome=retire_with(queue_root)
+            assert outcome.startswith(expected) if expected=='PENDING_' else outcome==expected, (name,outcome)
+            assert review_path.read_bytes()==review_artifact.payload, name
+            assert not any(list(o.parent.glob('review-retired-*.json')) for o in outputs), name
+            print('PASS=REVIEW_PRESERVED_'+name.upper().replace('-','_'))
+
+        queue_root,(output,),proof_sha=review_queue(queues/'owned',f,review_artifact)
+        assert proof_sha!=f.initial_state.report_sha256
+        assert retire_with(queue_root)==REVIEW_TRACK_RETIRED
+        assert not review_path.exists()
         assert review_track_state(output,dvd_id=f.record.dvd_id,
                                   proof_sha256=proof_sha)==REVIEW_TRACK_RETIRED
-        retired_retry=f.run(execute=True)
-        assert retired_retry['phase']=='COMPLETED'
-        assert retired_retry['review_retirement']==REVIEW_TRACK_RETIRED
-        assert not review_path.exists()
-        print('PASS=REVIEW_RETIRES_AFTER_VERIFIED_FINAL_AND_RETRIES')
+        assert not list(Path(f.initial_state.report_path).parent.parent.glob('review-*.json'))
+        assert retire_with(queue_root)==REVIEW_TRACK_RETIRED
+        print('PASS=REVIEW_RETIRES_FROM_PRIVATE_QUEUE_PROOF_AND_RETRIES')
 
         # No weakening of the existing differing-final collision contract.
         reject_normal=SubtitleSSHMutator(_ssh(f.library,LocalScriptRunner()))

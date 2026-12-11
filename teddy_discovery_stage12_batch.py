@@ -1384,14 +1384,10 @@ class Stage12BatchRunner:
         review_retirement = "NOT_CONFIGURED"
         if self.review_retirement is not None:
             try:
-                if not published.report_path or not published.report_sha256:
-                    raise Stage12BatchSystemicError(
-                        "published title has no proof-bound Review receipt path"
-                    )
+                # The Review output/proof are resolved from the private
+                # Review queue; the final report path/hash is not a Review key.
                 review_retirement = self.review_retirement(
-                    output=Path(published.report_path).parent,
                     dvd_id=dvd_id,
-                    proof_sha256=published.report_sha256,
                     video=video,
                     source_size_bytes=record.source_size_bytes,
                     source_mtime_ns=record.source_mtime_ns,
