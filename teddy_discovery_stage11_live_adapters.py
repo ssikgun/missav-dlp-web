@@ -72,20 +72,6 @@ from teddy_discovery_stateful_policy import (
     StatefulSemanticPolicyError,
     resolve_stateful_semantic_policy,
 )
-from teddy_discovery_stateful_live_runner import build_parser, run
-from teddy_discovery_quality_review_session import new_review_execution_session_id
-from teddy_discovery_stateful_asr_quality_review import (
-    serialize_asr_quality_review_request, parse_asr_quality_review_result,
-)
-from teddy_discovery_stateful_asr_quality_review_direct_runner import (
-    run_asr_quality_review, _read_local_input,
-)
-from teddy_discovery_stateful_quality_review import (
-    serialize_review_request,
-)
-from teddy_discovery_stateful_quality_review_runner import (
-    run_quality_review, read_quality_review_result,
-)
 
 
 class Stage11LiveAdapterError(ValueError):
@@ -598,12 +584,15 @@ def build_external_ja_adapter(*, discovery, provider, acceptance_policy,
     return external
 
 def build_first_pass_adapter(*, remote, ssh_key, known_hosts,
-                             prepare_remote, native_run=run):
+                             prepare_remote, native_run=None):
     """prepare_remote(package, paths, route=...) ensures input/session, returns task.
 
     This explicit native-owner hook must be idempotent on resume. Connection
     setup is not inferred from a local path or a native SessionDB filename.
     """
+    raise Stage11LiveAdapterError(
+        "legacy Hermes first-pass adapter is disabled; use the Codex V2 pipeline"
+    )
     def first_pass(
         package,
         *,
@@ -697,7 +686,10 @@ def build_first_pass_adapter(*, remote, ssh_key, known_hosts,
 def build_asr_review_adapter(
     *, remote_task_for_session, runner_options, hermes_settings_resolver
 ):
-    """runner_options are native connection/executor inputs owned by the caller."""
+    """Retired Hermes adapter; reviews must run through the Codex V2 path."""
+    raise Stage11LiveAdapterError(
+        "legacy Hermes ASR review is disabled; use the Codex V2 pipeline"
+    )
     options = dict(runner_options)
     if {"fresh_review_session", "remote_task"} & options.keys():
         raise Stage11LiveAdapterError("review task/fresh mode is adapter-owned")
@@ -741,7 +733,10 @@ def build_asr_review_adapter(
 def build_hybrid_review_adapter(
     *, originals_provider, runner_options, hermes_settings_resolver
 ):
-    """Supply exact caller originals to the native parser's trust boundary."""
+    """Retired Hermes adapter; reviews must run through the Codex V2 path."""
+    raise Stage11LiveAdapterError(
+        "legacy Hermes Hybrid review is disabled; use the Codex V2 path"
+    )
     options = dict(runner_options)
     if {"fresh_review_session", "review_execution_session_id", "session_id",
             "target_cue_ids", "timeout", "execution_timeout",

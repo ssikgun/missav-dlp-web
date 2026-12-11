@@ -14,6 +14,7 @@ import re
 
 from teddy_discovery_asr import ASRResult, ASRSegment, MAX_ASR_SEGMENTS
 from teddy_discovery_asr_artifact import serialize_asr_result
+from teddy_discovery_stateful_parts import has_runaway_repetition
 from teddy_discovery_targeted_second_evidence import (
     TARGETED_SECOND_EVIDENCE_STATUS_EMPTY_UNRESOLVED,
     TARGETED_SECOND_EVIDENCE_STATUS_NOISY_UNRESOLVED,
@@ -32,10 +33,27 @@ TARGETED_SECOND_EVIDENCE_REVIEW_FIELDS = frozenset(
         "status",
         "text_evidence",
         "segment_count",
+        "quarantined_segment_count",
         "provenance_digest",
     }
 )
 _TARGETED_SECOND_EVIDENCE_REVIEW_FIELDS_WITHOUT_DIGEST = frozenset(
+    {
+        "status",
+        "text_evidence",
+        "segment_count",
+        "quarantined_segment_count",
+    }
+)
+_LEGACY_TARGETED_SECOND_EVIDENCE_REVIEW_FIELDS = frozenset(
+    {
+        "status",
+        "text_evidence",
+        "segment_count",
+        "provenance_digest",
+    }
+)
+_LEGACY_TARGETED_SECOND_EVIDENCE_REVIEW_FIELDS_WITHOUT_DIGEST = frozenset(
     {
         "status",
         "text_evidence",
@@ -89,6 +107,7 @@ class TargetedSecondEvidenceReviewProjection:
     status: str
     text_evidence: tuple[str, ...]
     segment_count: int
+    quarantined_segment_count: int = 0
     provenance_digest: str | None = None
 
     def __post_init__(self):
@@ -106,6 +125,10 @@ class TargetedSecondEvidenceReviewProjection:
             )
         for text in self.text_evidence:
             _validated_text(text)
+            if has_runaway_repetition(text):
+                raise TargetedSecondEvidenceProjectionError(
+                    "quarantined targeted text cannot enter a review projection"
+                )
         if (
             type(self.segment_count) is not int
             or not 0 <= self.segment_count
@@ -115,14 +138,29 @@ class TargetedSecondEvidenceReviewProjection:
             raise TargetedSecondEvidenceProjectionError(
                 "targeted segment count is detached"
             )
+        if (
+            type(self.quarantined_segment_count) is not int
+            or not 0 <= self.quarantined_segment_count
+            or self.quarantined_segment_count > MAX_TARGETED_SECOND_EVIDENCE_ARTIFACT_SEGMENTS
+            or self.segment_count + self.quarantined_segment_count
+            > MAX_TARGETED_SECOND_EVIDENCE_ARTIFACT_SEGMENTS
+        ):
+            raise TargetedSecondEvidenceProjectionError(
+                "targeted quarantine count is invalid"
+            )
         if self.status == TARGETED_SECOND_EVIDENCE_STATUS_EMPTY_UNRESOLVED:
-            if self.segment_count != 0:
+            if self.segment_count != 0 or self.quarantined_segment_count != 0:
                 raise TargetedSecondEvidenceProjectionError(
                     "empty targeted status has nonempty evidence"
                 )
-        elif self.segment_count == 0:
+        elif self.status == TARGETED_SECOND_EVIDENCE_STATUS_PRESENT_UNRESOLVED:
+            if self.segment_count == 0 or self.quarantined_segment_count != 0:
+                raise TargetedSecondEvidenceProjectionError(
+                    "present targeted status does not match usable evidence"
+                )
+        elif self.quarantined_segment_count == 0:
             raise TargetedSecondEvidenceProjectionError(
-                "nonempty targeted status has no evidence"
+                "noisy targeted status has no quarantined segment"
             )
         if self.provenance_digest is not None:
             _validated_digest(self.provenance_digest)
@@ -135,7 +173,16 @@ def parse_targeted_second_evidence_review_projection(
 
     if value is None:
         return None
-    if type(value) is not dict or set(value) not in (
+    if type(value) is not dict:
+        raise TargetedSecondEvidenceProjectionError(
+            "targeted review evidence fields are not exact"
+        )
+    fields = set(value)
+    legacy = fields in (
+        _LEGACY_TARGETED_SECOND_EVIDENCE_REVIEW_FIELDS_WITHOUT_DIGEST,
+        _LEGACY_TARGETED_SECOND_EVIDENCE_REVIEW_FIELDS,
+    )
+    if not legacy and fields not in (
         _TARGETED_SECOND_EVIDENCE_REVIEW_FIELDS_WITHOUT_DIGEST,
         TARGETED_SECOND_EVIDENCE_REVIEW_FIELDS,
     ):
@@ -146,10 +193,34 @@ def parse_targeted_second_evidence_review_projection(
         raise TargetedSecondEvidenceProjectionError(
             "targeted text evidence must be a JSON array"
         )
+    raw_text_evidence = tuple(value["text_evidence"])
+    if type(value["segment_count"]) is not int or value["segment_count"] != len(raw_text_evidence):
+        raise TargetedSecondEvidenceProjectionError(
+            "targeted segment count is detached"
+        )
+    for text in raw_text_evidence:
+        _validated_text(text)
+    detected_quarantined = tuple(
+        text for text in raw_text_evidence if has_runaway_repetition(text)
+    )
+    usable_text_evidence = tuple(
+        text for text in raw_text_evidence if not has_runaway_repetition(text)
+    )
+    if legacy:
+        quarantined_segment_count = len(detected_quarantined)
+        segment_count = len(usable_text_evidence)
+    else:
+        quarantined_segment_count = value["quarantined_segment_count"]
+        segment_count = value["segment_count"]
+        if detected_quarantined:
+            raise TargetedSecondEvidenceProjectionError(
+                "new targeted projection contains text selected for quarantine"
+            )
     return TargetedSecondEvidenceReviewProjection(
         status=value["status"],
-        text_evidence=tuple(value["text_evidence"]),
-        segment_count=value["segment_count"],
+        text_evidence=usable_text_evidence,
+        segment_count=segment_count,
+        quarantined_segment_count=quarantined_segment_count,
         provenance_digest=value.get("provenance_digest"),
     )
 
@@ -162,10 +233,12 @@ def _project_binding(
             "targeted artifact contains an invalid binding"
         )
     binding.__post_init__()
+    usable_segments = binding.result.usable_segments
     return TargetedSecondEvidenceReviewProjection(
         status=binding.status,
-        text_evidence=binding.targeted_text_evidence,
-        segment_count=len(binding.targeted_segments),
+        text_evidence=tuple(segment.text for segment in usable_segments),
+        segment_count=len(usable_segments),
+        quarantined_segment_count=len(binding.result.quarantined_segments),
         provenance_digest=binding.result.plan_binding_sha256,
     )
 

@@ -1559,6 +1559,9 @@ def run_live(
     retry_dvd_id: str | None = None,
     retry_expected_sequence: int | None = None,
 ) -> int:
+    raise Stage12BulkRunnerError(
+        "CODEX_V2_QUEUE_BINDING_REQUIRED: legacy CT120/Hermes route is disabled"
+    )
     from teddy_discovery_completion_ssh import (
         CompletionSSH,
     )
@@ -1793,11 +1796,11 @@ def run_live(
                     run_one_title_normal_mode, NativeNormalFirstPass,
                 )
                 normal_kwargs = dict(controller_kwargs)
-                normal_kwargs["hermes_settings_resolver"] = (
-                    dependencies.resolve_hermes_settings
+                normal_kwargs["codex_settings_resolver"] = (
+                    dependencies.resolve_codex_settings
                 )
                 normal_kwargs["first_pass_runner"] = dependencies.capture_first_pass_runner(
-                    NativeNormalFirstPass(dependencies.remote_bridge)
+                    NativeNormalFirstPass()
                 )
                 normal_kwargs["acceptance_policy"] = acceptance_policy()
 

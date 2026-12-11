@@ -1,0 +1,11 @@
+[Unit]
+Description=Retry an approved optional subtitle review publication
+
+[Timer]
+OnActiveSec=30s
+OnUnitInactiveSec=120s
+AccuracySec=5s
+Persistent=false
+
+[Install]
+WantedBy=timers.target

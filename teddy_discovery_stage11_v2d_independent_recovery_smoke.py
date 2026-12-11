@@ -12,6 +12,7 @@ from teddy_discovery_asr import ASRSegment
 from teddy_discovery_stage11_v2d import (
     V2DHold,
     _build_targeted_requests,
+    _has_usable_targeted_segments,
     _load_or_run_external_targeted_evidence,
     run_v2d_pipeline,
 )
@@ -172,16 +173,21 @@ def main():
 
         empty_runner = ExternalOnlyTargetedRunner(snapshot, runtime, empty=True)
         empty_staging = _private_subdir(root, "empty-staging")
-        try:
-            _load_or_run_external_targeted_evidence(
-                requests[0], master=baseline.master, targeted_runner=empty_runner,
-                staging_root=empty_staging, reuse_only=False,
-            )
-        except V2DHold as error:
-            require(str(error) == "TARGETED_ASR_EXTERNAL_EVIDENCE_EMPTY",
-                    "EMPTY_EVIDENCE_SAFE_HOLD")
-        else:
-            raise AssertionError("EMPTY_EVIDENCE_ACCEPTED")
+        empty_evidence = _load_or_run_external_targeted_evidence(
+            requests[0], master=baseline.master, targeted_runner=empty_runner,
+            staging_root=empty_staging, reuse_only=False,
+        )
+        empty_windows = [
+            window
+            for _, payload in empty_evidence.group_payloads
+            for window in payload["windows"]
+        ]
+        require(bool(empty_windows)
+                and all(window["status"] == "EMPTY_UNRESOLVED" for window in empty_windows),
+                "EMPTY_EVIDENCE_REMAINS_SOURCE_BOUND")
+        require(not _has_usable_targeted_segments(empty_evidence),
+                "EMPTY_EVIDENCE_DOES_NOT_COUNT_AS_USABLE")
+        require(empty_runner.calls == 1, "EMPTY_EVIDENCE_EXECUTED_ONCE_NO_RETRY")
 
         missing_staging = _private_subdir(root, "missing-staging")
         try:

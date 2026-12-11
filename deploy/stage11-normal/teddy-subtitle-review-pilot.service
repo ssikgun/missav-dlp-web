@@ -1,0 +1,14 @@
+[Unit]
+Description=Teddy Downloader optional review subtitle queue (approved private pilot)
+After=network-online.target
+Wants=network-online.target
+ConditionPathIsReadWrite=/var/tmp
+
+[Service]
+Type=oneshot
+EnvironmentFile=/opt/missav-dlp-web/discovery/stage11-normal-deployment/review-pilot.env
+WorkingDirectory=/opt/missav-dlp-web/discovery/stage11-normal-deployment/review-pilot
+ExecStart=/opt/stage11-stt-venv/bin/python -B -m teddy_discovery_stage12_review_track --execute --private-queue ${STAGE11_REVIEW_QUEUE} --dvd-id ${STAGE11_REVIEW_TITLE}
+StandardInput=null
+UMask=0077
+TimeoutStartSec=120

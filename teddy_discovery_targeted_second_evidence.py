@@ -528,8 +528,25 @@ class TargetedSecondEvidenceWindowResult:
         return TARGETED_SECOND_EVIDENCE_STATUS_PRESENT_UNRESOLVED
 
     @property
+    def usable_segments(self) -> tuple[ASRSegment, ...]:
+        """Segments safe to expose as targeted semantic evidence."""
+        return tuple(
+            segment for segment in self.segments
+            if not has_runaway_repetition(segment.text)
+        )
+
+    @property
+    def quarantined_segments(self) -> tuple[ASRSegment, ...]:
+        """Raw source-bound segments withheld by the frozen repetition rule."""
+        return tuple(
+            segment for segment in self.segments
+            if has_runaway_repetition(segment.text)
+        )
+
+    @property
     def targeted_text_evidence(self) -> tuple[str, ...]:
-        return tuple(segment.text for segment in self.segments)
+        """Usable text only; raw records remain available through segments."""
+        return tuple(segment.text for segment in self.usable_segments)
 
 
 @dataclass(frozen=True)
@@ -579,10 +596,12 @@ class TargetedSecondEvidenceBinding:
 
     @property
     def targeted_segments(self) -> tuple[ASRSegment, ...]:
+        """Raw source-bound segment records, including quarantined text."""
         return self.result.segments
 
     @property
     def targeted_text_evidence(self) -> tuple[str, ...]:
+        """Model-facing text evidence with runaway segments removed."""
         return self.result.targeted_text_evidence
 
     @property
@@ -591,16 +610,16 @@ class TargetedSecondEvidenceBinding:
 
 
 def requires_hybrid_targeted_projection(binding: TargetedSecondEvidenceBinding) -> bool:
-    """Require complete HYBRID coverage only for meaningful PRESENT evidence.
+    """Require HYBRID projection when a window has usable targeted segments.
 
-    Unmapped NOISY/EMPTY evidence remains in the authoritative artifact. Any
-    evidence that is attached still needs exact identity/provenance validation.
-    This predicate changes no artifact status or serialization contract.
+    A NOISY window can still contain usable segments. Quarantined-only and
+    empty windows remain in the authoritative artifact without forcing a
+    semantic projection. Any attached evidence still needs exact binding.
     """
     if type(binding) is not TargetedSecondEvidenceBinding:
         raise TargetedSecondEvidenceError("HYBRID projection policy requires a binding")
     binding.__post_init__()
-    return binding.status == TARGETED_SECOND_EVIDENCE_STATUS_PRESENT_UNRESOLVED
+    return bool(binding.result.usable_segments)
 
 
 def _make_plan(

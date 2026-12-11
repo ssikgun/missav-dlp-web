@@ -55,6 +55,37 @@ MAX_TARGETED_SECOND_EVIDENCE_ARTIFACT_BYTES: Final[int] = 64 * 1024 * 1024
 MAX_TARGETED_SECOND_EVIDENCE_ARTIFACT_WINDOWS: Final[int] = 512
 MAX_TARGETED_SECOND_EVIDENCE_ARTIFACT_SEGMENTS: Final[int] = 100_000
 TARGETED_SECOND_EVIDENCE_ARTIFACT_FILE_MODE: Final[int] = 0o600
+TARGETED_SECOND_EVIDENCE_WINDOW_CHECKPOINT_SCHEMA_VERSION: Final[int] = 1
+
+_WINDOW_CHECKPOINT_PAYLOAD_KEYS = (
+    "schema_version",
+    "source_snapshot",
+    "baseline_asr_artifact_sha256",
+    "runtime_identity",
+    "engine_version",
+    "policy_version",
+    "binding_sha256",
+    "window",
+    "result",
+)
+_WINDOW_CHECKPOINT_TOP_LEVEL_KEYS = _WINDOW_CHECKPOINT_PAYLOAD_KEYS + (
+    "checkpoint_sha256",
+)
+_WINDOW_CHECKPOINT_WINDOW_KEYS = (
+    "window_id",
+    "start_ms",
+    "end_ms",
+    "source_ids",
+    "source_indices",
+)
+_WINDOW_CHECKPOINT_RESULT_KEYS = (
+    "window_id",
+    "window_start_ms",
+    "window_end_ms",
+    "plan_binding_sha256",
+    "status",
+    "segments",
+)
 
 _SHA256_RE = r"[0-9a-f]{64}"
 _VALID_STATUSES = frozenset(
@@ -542,6 +573,88 @@ class TargetedSecondEvidenceArtifact:
         validated = _validated_artifact(self)
         return hashlib.sha256(_canonical_payload_bytes(validated)).hexdigest()
 
+
+
+@dataclass(frozen=True)
+class TargetedSecondEvidenceWindowCheckpoint:
+    """One durable, plan-bound result from a successful targeted ASR window."""
+
+    source_snapshot: ASRSourceSnapshot
+    baseline_asr_artifact_sha256: str
+    runtime_identity: ASRRuntimeIdentity
+    engine_version: str
+    policy_version: str
+    binding_sha256: str
+    window: TargetedSecondEvidenceWindow
+    result: TargetedSecondEvidenceWindowResult
+
+    def __post_init__(self):
+        source_snapshot = _validated_snapshot(self.source_snapshot)
+        baseline_sha = _require_sha256(
+            self.baseline_asr_artifact_sha256,
+            field_name="baseline_asr_artifact_sha256",
+        )
+        runtime_identity = _validated_runtime_identity(self.runtime_identity)
+        engine_version = _require_safe_string(
+            self.engine_version,
+            field_name="engine_version",
+        )
+        policy_version = _validated_policy_version(self.policy_version)
+        binding_sha256 = _require_sha256(
+            self.binding_sha256,
+            field_name="binding_sha256",
+        )
+        window = _validated_window(self.window)
+        result = _validated_result(self.result)
+        if (
+            result.source_snapshot != source_snapshot
+            or result.window_id != window.window_id
+            or result.window_start_ms != window.start_ms
+            or result.window_end_ms != window.end_ms
+            or result.plan_binding_sha256 != binding_sha256
+        ):
+            raise TargetedSecondEvidenceArtifactValidationError(
+                "window checkpoint result is detached from its plan"
+            )
+        object.__setattr__(self, "source_snapshot", source_snapshot)
+        object.__setattr__(self, "baseline_asr_artifact_sha256", baseline_sha)
+        object.__setattr__(self, "runtime_identity", runtime_identity)
+        object.__setattr__(self, "engine_version", engine_version)
+        object.__setattr__(self, "policy_version", policy_version)
+        object.__setattr__(self, "binding_sha256", binding_sha256)
+        object.__setattr__(self, "window", window)
+        object.__setattr__(self, "result", result)
+
+
+def _validated_window_checkpoint(
+    value: object,
+) -> TargetedSecondEvidenceWindowCheckpoint:
+    if type(value) is not TargetedSecondEvidenceWindowCheckpoint:
+        raise TargetedSecondEvidenceArtifactValidationError(
+            "checkpoint must be a TargetedSecondEvidenceWindowCheckpoint"
+        )
+    try:
+        validated = TargetedSecondEvidenceWindowCheckpoint(
+            source_snapshot=value.source_snapshot,
+            baseline_asr_artifact_sha256=value.baseline_asr_artifact_sha256,
+            runtime_identity=value.runtime_identity,
+            engine_version=value.engine_version,
+            policy_version=value.policy_version,
+            binding_sha256=value.binding_sha256,
+            window=value.window,
+            result=value.result,
+        )
+    except TargetedSecondEvidenceArtifactError:
+        raise
+    except (TypeError, ValueError) as error:
+        raise TargetedSecondEvidenceArtifactValidationError(
+            "window checkpoint is invalid"
+        ) from error
+    if validated != value:
+        raise TargetedSecondEvidenceArtifactValidationError(
+            "window checkpoint is detached"
+        )
+    return validated
 
 def _validated_artifact(value: object) -> TargetedSecondEvidenceArtifact:
     if type(value) is not TargetedSecondEvidenceArtifact:
@@ -1299,6 +1412,394 @@ def write_targeted_second_evidence_artifact(
                 pass
 
 
+
+def _window_checkpoint_payload_mapping(
+    checkpoint: TargetedSecondEvidenceWindowCheckpoint,
+) -> dict[str, object]:
+    return {
+        "schema_version": TARGETED_SECOND_EVIDENCE_WINDOW_CHECKPOINT_SCHEMA_VERSION,
+        "source_snapshot": {
+            "dvd_id": checkpoint.source_snapshot.dvd_id,
+            "canonical_video_relative": checkpoint.source_snapshot.canonical_video_relative,
+            "source_size": checkpoint.source_snapshot.source_size,
+            "source_mtime_ns": checkpoint.source_snapshot.source_mtime_ns,
+        },
+        "baseline_asr_artifact_sha256": checkpoint.baseline_asr_artifact_sha256,
+        "runtime_identity": {
+            "engine": checkpoint.runtime_identity.engine,
+            "model": checkpoint.runtime_identity.model,
+            "device": checkpoint.runtime_identity.device,
+            "compute_type": checkpoint.runtime_identity.compute_type,
+            "cpu_threads": checkpoint.runtime_identity.cpu_threads,
+            "num_workers": checkpoint.runtime_identity.num_workers,
+        },
+        "engine_version": checkpoint.engine_version,
+        "policy_version": checkpoint.policy_version,
+        "binding_sha256": checkpoint.binding_sha256,
+        "window": {
+            "window_id": checkpoint.window.window_id,
+            "start_ms": checkpoint.window.start_ms,
+            "end_ms": checkpoint.window.end_ms,
+            "source_ids": list(checkpoint.window.source_ids),
+            "source_indices": list(checkpoint.window.source_indices),
+        },
+        "result": {
+            "window_id": checkpoint.result.window_id,
+            "window_start_ms": checkpoint.result.window_start_ms,
+            "window_end_ms": checkpoint.result.window_end_ms,
+            "plan_binding_sha256": checkpoint.result.plan_binding_sha256,
+            "status": checkpoint.result.status,
+            "segments": [
+                _segment_mapping(segment) for segment in checkpoint.result.segments
+            ],
+        },
+    }
+
+
+def serialize_targeted_second_evidence_window_checkpoint(
+    checkpoint: TargetedSecondEvidenceWindowCheckpoint,
+) -> bytes:
+    """Serialize one immutable per-window checkpoint with a deterministic digest."""
+    validated = _validated_window_checkpoint(checkpoint)
+    payload = _window_checkpoint_payload_mapping(validated)
+    try:
+        payload_bytes = json.dumps(
+            payload,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        ).encode("utf-8")
+        mapping = dict(payload)
+        mapping["checkpoint_sha256"] = hashlib.sha256(payload_bytes).hexdigest()
+        raw = json.dumps(
+            mapping,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        ).encode("utf-8")
+    except (UnicodeEncodeError, TypeError, ValueError) as error:
+        raise TargetedSecondEvidenceArtifactValidationError(
+            "window checkpoint cannot be encoded as deterministic JSON"
+        ) from error
+    if len(raw) > MAX_TARGETED_SECOND_EVIDENCE_ARTIFACT_BYTES:
+        raise TargetedSecondEvidenceArtifactLimitError(
+            "window checkpoint exceeds its byte bound"
+        )
+    return raw
+
+
+def parse_targeted_second_evidence_window_checkpoint_bytes(
+    raw: bytes,
+) -> TargetedSecondEvidenceWindowCheckpoint:
+    """Parse one strict per-window checkpoint and verify all source bindings."""
+    if type(raw) is not bytes or not raw:
+        raise TargetedSecondEvidenceArtifactValidationError(
+            "window checkpoint input must be nonempty exact bytes"
+        )
+    if len(raw) > MAX_TARGETED_SECOND_EVIDENCE_ARTIFACT_BYTES:
+        raise TargetedSecondEvidenceArtifactLimitError(
+            "window checkpoint input exceeds its byte bound"
+        )
+    try:
+        decoded = json.loads(
+            raw.decode("utf-8"),
+            object_pairs_hook=_reject_duplicate_keys,
+            parse_constant=_reject_nonstandard_number,
+        )
+    except (
+        UnicodeDecodeError,
+        json.JSONDecodeError,
+        _DuplicateArtifactKey,
+        TypeError,
+        ValueError,
+    ) as error:
+        raise TargetedSecondEvidenceArtifactValidationError(
+            "window checkpoint is not UTF-8 JSON"
+        ) from error
+    decoded = _require_exact_object(
+        decoded,
+        expected_keys=_WINDOW_CHECKPOINT_TOP_LEVEL_KEYS,
+        field_name="window checkpoint",
+    )
+    checkpoint_sha = _require_sha256(
+        decoded["checkpoint_sha256"],
+        field_name="checkpoint_sha256",
+    )
+    payload = {key: decoded[key] for key in _WINDOW_CHECKPOINT_PAYLOAD_KEYS}
+    try:
+        payload_bytes = json.dumps(
+            payload,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+            allow_nan=False,
+        ).encode("utf-8")
+    except (UnicodeEncodeError, TypeError, ValueError) as error:
+        raise TargetedSecondEvidenceArtifactValidationError(
+            "window checkpoint payload cannot be canonicalized"
+        ) from error
+    if hashlib.sha256(payload_bytes).hexdigest() != checkpoint_sha:
+        raise TargetedSecondEvidenceArtifactValidationError(
+            "window checkpoint digest mismatch"
+        )
+    if (
+        type(decoded["schema_version"]) is not int
+        or decoded["schema_version"]
+        != TARGETED_SECOND_EVIDENCE_WINDOW_CHECKPOINT_SCHEMA_VERSION
+    ):
+        raise TargetedSecondEvidenceArtifactValidationError(
+            "window checkpoint schema_version is unsupported"
+        )
+
+    source_snapshot = _parse_snapshot(decoded["source_snapshot"])
+    baseline_sha = _require_sha256(
+        decoded["baseline_asr_artifact_sha256"],
+        field_name="baseline_asr_artifact_sha256",
+    )
+    runtime_identity = _parse_runtime_identity(decoded["runtime_identity"])
+    engine_version = _require_safe_string(
+        decoded["engine_version"],
+        field_name="engine_version",
+    )
+    policy_version = _validated_policy_version(decoded["policy_version"])
+    binding_sha = _require_sha256(
+        decoded["binding_sha256"],
+        field_name="binding_sha256",
+    )
+    window_mapping = _require_exact_object(
+        decoded["window"],
+        expected_keys=_WINDOW_CHECKPOINT_WINDOW_KEYS,
+        field_name="checkpoint window",
+    )
+    if (
+        type(window_mapping["source_ids"]) is not list
+        or type(window_mapping["source_indices"]) is not list
+    ):
+        raise TargetedSecondEvidenceArtifactValidationError(
+            "checkpoint window membership must be JSON arrays"
+        )
+    try:
+        window = TargetedSecondEvidenceWindow(
+            window_id=window_mapping["window_id"],
+            start_ms=window_mapping["start_ms"],
+            end_ms=window_mapping["end_ms"],
+            source_ids=tuple(window_mapping["source_ids"]),
+            source_indices=tuple(window_mapping["source_indices"]),
+        )
+    except (TargetedSecondEvidenceError, TypeError, ValueError) as error:
+        raise TargetedSecondEvidenceArtifactValidationError(
+            "checkpoint window violates the targeted-window contract"
+        ) from error
+
+    result_mapping = _require_exact_object(
+        decoded["result"],
+        expected_keys=_WINDOW_CHECKPOINT_RESULT_KEYS,
+        field_name="checkpoint result",
+    )
+    if type(result_mapping["segments"]) is not list:
+        raise TargetedSecondEvidenceArtifactValidationError(
+            "checkpoint result segments must be a JSON array"
+        )
+    if len(result_mapping["segments"]) > MAX_TARGETED_SECOND_EVIDENCE_ARTIFACT_SEGMENTS:
+        raise TargetedSecondEvidenceArtifactLimitError(
+            "window checkpoint exceeds its segment bound"
+        )
+    segments = tuple(_parse_segment(item) for item in result_mapping["segments"])
+    stored_status = _validated_status(
+        result_mapping["status"],
+        field_name="checkpoint result status",
+    )
+    try:
+        result = TargetedSecondEvidenceWindowResult(
+            source_snapshot=source_snapshot,
+            window_id=result_mapping["window_id"],
+            window_start_ms=result_mapping["window_start_ms"],
+            window_end_ms=result_mapping["window_end_ms"],
+            segments=segments,
+            plan_binding_sha256=result_mapping["plan_binding_sha256"],
+        )
+    except (TargetedSecondEvidenceError, TypeError, ValueError) as error:
+        raise TargetedSecondEvidenceArtifactValidationError(
+            "checkpoint result violates the targeted-result contract"
+        ) from error
+    if result.status != stored_status:
+        raise TargetedSecondEvidenceArtifactValidationError(
+            "checkpoint result status is detached from its segments"
+        )
+    checkpoint = TargetedSecondEvidenceWindowCheckpoint(
+        source_snapshot=source_snapshot,
+        baseline_asr_artifact_sha256=baseline_sha,
+        runtime_identity=runtime_identity,
+        engine_version=engine_version,
+        policy_version=policy_version,
+        binding_sha256=binding_sha,
+        window=window,
+        result=result,
+    )
+    if serialize_targeted_second_evidence_window_checkpoint(checkpoint) != raw:
+        raise TargetedSecondEvidenceArtifactValidationError(
+            "window checkpoint is not in canonical serialized form"
+        )
+    return checkpoint
+
+
+def _validate_checkpoint_parent(path: Path) -> None:
+    if not path.is_absolute() or path.name in {"", ".", ".."}:
+        raise TargetedSecondEvidenceArtifactPersistenceError(
+            "window checkpoint path must be absolute"
+        )
+    current = Path(path.anchor)
+    for component in path.parent.parts[1:]:
+        current /= component
+        try:
+            info = os.lstat(current)
+        except OSError as error:
+            raise TargetedSecondEvidenceArtifactPersistenceError(
+                "window checkpoint parent cannot be inspected"
+            ) from error
+        if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+            raise TargetedSecondEvidenceArtifactPersistenceError(
+                "window checkpoint parent contains an unsafe path component"
+            )
+    try:
+        parent_info = os.lstat(path.parent)
+    except OSError as error:
+        raise TargetedSecondEvidenceArtifactPersistenceError(
+            "window checkpoint parent cannot be inspected"
+        ) from error
+    if (
+        not stat.S_ISDIR(parent_info.st_mode)
+        or parent_info.st_uid != os.geteuid()
+        or stat.S_IMODE(parent_info.st_mode) != 0o700
+    ):
+        raise TargetedSecondEvidenceArtifactPersistenceError(
+            "window checkpoint parent must be owned and mode 0700"
+        )
+
+
+def read_targeted_second_evidence_window_checkpoint(
+    path: str | Path,
+) -> TargetedSecondEvidenceWindowCheckpoint:
+    """Read a private owner-bound checkpoint without following links."""
+    checkpoint_path = Path(path)
+    _validate_checkpoint_parent(checkpoint_path)
+    try:
+        before = os.lstat(checkpoint_path)
+        if (
+            not stat.S_ISREG(before.st_mode)
+            or before.st_uid != os.geteuid()
+            or stat.S_IMODE(before.st_mode) != TARGETED_SECOND_EVIDENCE_ARTIFACT_FILE_MODE
+            or before.st_nlink != 1
+            or not 0 < before.st_size <= MAX_TARGETED_SECOND_EVIDENCE_ARTIFACT_BYTES
+        ):
+            raise TargetedSecondEvidenceArtifactValidationError(
+                "window checkpoint file is not private and bounded"
+            )
+        descriptor = os.open(
+            checkpoint_path,
+            os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+        )
+    except TargetedSecondEvidenceArtifactError:
+        raise
+    except OSError as error:
+        raise TargetedSecondEvidenceArtifactPersistenceError(
+            "window checkpoint file could not be opened"
+        ) from error
+    try:
+        opened = os.fstat(descriptor)
+        identity = lambda info: (
+            info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns,
+            info.st_uid, info.st_nlink, stat.S_IMODE(info.st_mode),
+        )
+        if (
+            not stat.S_ISREG(opened.st_mode)
+            or identity(opened) != identity(before)
+        ):
+            raise TargetedSecondEvidenceArtifactValidationError(
+                "window checkpoint changed before it was read"
+            )
+        with os.fdopen(descriptor, "rb", closefd=False) as stream:
+            raw = stream.read(MAX_TARGETED_SECOND_EVIDENCE_ARTIFACT_BYTES + 1)
+        after = os.fstat(descriptor)
+        if (
+            identity(after) != identity(opened)
+            or len(raw) != opened.st_size
+            or len(raw) > MAX_TARGETED_SECOND_EVIDENCE_ARTIFACT_BYTES
+        ):
+            raise TargetedSecondEvidenceArtifactValidationError(
+                "window checkpoint changed while it was read"
+            )
+    finally:
+        os.close(descriptor)
+    return parse_targeted_second_evidence_window_checkpoint_bytes(raw)
+
+
+def write_targeted_second_evidence_window_checkpoint(
+    path: str | Path,
+    checkpoint: TargetedSecondEvidenceWindowCheckpoint,
+) -> Path:
+    """Atomically install one private checkpoint as a new file without overwrite."""
+    validated = _validated_window_checkpoint(checkpoint)
+    raw = serialize_targeted_second_evidence_window_checkpoint(validated)
+    output = Path(path)
+    _validate_checkpoint_parent(output)
+    _validate_output_parent(output)
+
+    temporary_path: str | None = None
+    file_descriptor: int | None = None
+    try:
+        file_descriptor, temporary_path = tempfile.mkstemp(
+            prefix=".stage11-targeted-window-checkpoint-",
+            dir=str(output.parent),
+        )
+        os.fchmod(file_descriptor, TARGETED_SECOND_EVIDENCE_ARTIFACT_FILE_MODE)
+        with os.fdopen(file_descriptor, "wb") as stream:
+            file_descriptor = None
+            stream.write(raw)
+            stream.flush()
+            os.fsync(stream.fileno())
+        try:
+            os.link(temporary_path, output, follow_symlinks=False)
+        except FileExistsError as error:
+            raise TargetedSecondEvidenceArtifactPersistenceError(
+                "window checkpoint destination appeared and cannot be overwritten"
+            ) from error
+        _fsync_directory(output.parent)
+        os.unlink(temporary_path)
+        temporary_path = None
+        _fsync_directory(output.parent)
+        final_info = os.lstat(output)
+        if (
+            not stat.S_ISREG(final_info.st_mode)
+            or final_info.st_uid != os.geteuid()
+            or stat.S_IMODE(final_info.st_mode)
+            != TARGETED_SECOND_EVIDENCE_ARTIFACT_FILE_MODE
+            or final_info.st_nlink != 1
+        ):
+            raise TargetedSecondEvidenceArtifactPersistenceError(
+                "installed window checkpoint is not a private owned regular file"
+            )
+        return output
+    except TargetedSecondEvidenceArtifactError:
+        raise
+    except (OSError, TypeError, ValueError) as error:
+        raise TargetedSecondEvidenceArtifactPersistenceError(
+            "window checkpoint write failed"
+        ) from error
+    finally:
+        if file_descriptor is not None:
+            os.close(file_descriptor)
+        if temporary_path is not None:
+            try:
+                os.unlink(temporary_path)
+            except FileNotFoundError:
+                pass
+            except OSError:
+                pass
+
+
 def persist_targeted_second_evidence(
     path: str | Path,
     execution: TargetedSecondEvidenceExecution,
@@ -1329,6 +1830,12 @@ __all__ = [
     "TargetedSecondEvidenceArtifactLimitError",
     "TargetedSecondEvidenceArtifactPersistenceError",
     "TargetedSecondEvidenceArtifactValidationError",
+    "TARGETED_SECOND_EVIDENCE_WINDOW_CHECKPOINT_SCHEMA_VERSION",
+    "TargetedSecondEvidenceWindowCheckpoint",
+    "parse_targeted_second_evidence_window_checkpoint_bytes",
+    "read_targeted_second_evidence_window_checkpoint",
+    "serialize_targeted_second_evidence_window_checkpoint",
+    "write_targeted_second_evidence_window_checkpoint",
     "parse_targeted_second_evidence_artifact_bytes",
     "persist_targeted_second_evidence",
     "require_matching_targeted_second_evidence_context",

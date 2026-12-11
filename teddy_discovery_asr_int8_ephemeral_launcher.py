@@ -63,6 +63,7 @@ def checked_free_vram(required_mib: int) -> int:
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         raise LaunchSafetyError("GPU_STATUS_UNVERIFIED") from exc
     if free_mib < required_mib:
+        print(f"GPU_SAMPLE=LOW FREE_MIB={free_mib} MIN_MIB={required_mib}", flush=True)
         raise LaunchSafetyError("GPU_HEADROOM_INSUFFICIENT")
     return free_mib
 
@@ -137,6 +138,7 @@ def supervise_worker(model_path: str, *, runtime_min_free_vram_mib: int,
         except (OSError, RuntimeError) as exc:
             raise LaunchSafetyError("WORKER_START_FAILED") from exc
         started_at = time.monotonic()
+        failed_queries = 0
         while True:
             if not child.is_alive():
                 raise LaunchSafetyError("WORKER_EXITED")
@@ -145,7 +147,16 @@ def supervise_worker(model_path: str, *, runtime_min_free_vram_mib: int,
             try:
                 checked_free_vram(runtime_min_free_vram_mib)
             except LaunchSafetyError as exc:
-                raise LaunchSafetyError("GPU_HEADROOM_LOST") from exc
+                if str(exc) == "GPU_HEADROOM_INSUFFICIENT":
+                    raise LaunchSafetyError("GPU_HEADROOM_LOST") from exc
+                if str(exc) != "GPU_STATUS_UNVERIFIED":
+                    raise
+                failed_queries += 1
+                print(f"GPU_SAMPLE=QUERY_FAILED CONSECUTIVE={failed_queries}", flush=True)
+                if failed_queries >= 3:
+                    raise
+            else:
+                failed_queries = 0
             time.sleep(MONITOR_INTERVAL_SECONDS)
     finally:
         try:

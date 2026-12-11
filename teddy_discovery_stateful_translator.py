@@ -1,13 +1,8 @@
-"""Deterministic Stage11 stateful translator boundary.
+"""Deterministic Stage11 stateful subtitle package and result boundary.
 
-This module owns only the bounded semantic package, deterministic session
-identity, native SessionDB pre-mint adapter, command construction, and the
-private staging/result boundary for the stateful subtitle translator.
-
-It deliberately does not import the native Hermes runtime, transport, a
-database driver, a process launcher, or any subtitle publication boundary.
-The existing Hermes v2 one-shot and batching contracts remain separate; in
-particular, their 512-cue limit is not inherited here.
+The target V2 path uses Codex V2 semantic contracts. This module retains the
+old Hermes command builder only for legacy compatibility; the Codex path does
+not call it.
 """
 
 from __future__ import annotations
@@ -22,9 +17,9 @@ import tempfile
 import uuid
 from typing import Final
 
-from teddy_discovery_hermes_v2 import (
-    HermesV2CueInput,
-    HermesV2CueOutput,
+from teddy_discovery_codex_v2 import (
+    CodexV2CueInput,
+    CodexV2CueOutput,
     _validate_cue_id, _validate_text,
 )
 from teddy_discovery_model_input_normalization import (
@@ -37,7 +32,6 @@ from teddy_discovery_stateful_policy import (
     bind_stateful_policy_generation_key,
     resolve_stateful_semantic_policy,
 )
-from teddy_discovery_stage11_hermes_profile import HermesExecutionSettings
 
 
 STATEFUL_TRANSLATOR_SCHEMA_VERSION: Final[int] = 1
@@ -205,13 +199,13 @@ def _validate_schema_version(value: object) -> int:
     return value
 
 
-def _validated_input_cue(value: object) -> HermesV2CueInput:
-    if type(value) is not HermesV2CueInput:
+def _validated_input_cue(value: object) -> CodexV2CueInput:
+    if type(value) is not CodexV2CueInput:
         raise StatefulTranslatorValidationError(
             "stateful package cue has the wrong exact type"
         )
     try:
-        return HermesV2CueInput(
+        return CodexV2CueInput(
             cue_id=value.cue_id,
             external_ja=value.external_ja,
             stt_ja=value.stt_ja,
@@ -262,7 +256,7 @@ def stateful_absorption_is_enabled(generation_key: str) -> bool:
 
 @dataclass(frozen=True)
 class StatefulCueOutput:
-    """Stateful-only explicit ownership; the shared Hermes v2 type stays strict."""
+    """Stateful-only explicit ownership; the shared Codex v2 type stays strict."""
     cue_id: str
     repaired_ja: str | None
     ko: str | None
@@ -282,17 +276,17 @@ class StatefulCueOutput:
                 raise StatefulTranslatorValidationError("invalid absorbed cue state")
 
 
-def _validated_output_cue(value: object) -> HermesV2CueOutput | StatefulCueOutput:
+def _validated_output_cue(value: object) -> CodexV2CueOutput | StatefulCueOutput:
     if type(value) is StatefulCueOutput:
         return StatefulCueOutput(value.cue_id, value.repaired_ja, value.ko, value.absorbed_into,
                                  value.needs_audio_evidence)
 
-    if type(value) is not HermesV2CueOutput:
+    if type(value) is not CodexV2CueOutput:
         raise StatefulTranslatorValidationError(
             "stateful result cue has the wrong exact type"
         )
     try:
-        return HermesV2CueOutput(
+        return CodexV2CueOutput(
             cue_id=value.cue_id,
             repaired_ja=value.repaired_ja,
             ko=value.ko,
@@ -311,7 +305,7 @@ class StatefulSubtitlePackage:
     dvd_id: str
     generation_key: str
     claim_token: int
-    cues: tuple[HermesV2CueInput, ...]
+    cues: tuple[CodexV2CueInput, ...]
 
     def __post_init__(self):
         _validate_schema_version(self.schema_version)
@@ -353,7 +347,7 @@ class StatefulSubtitleResult:
     generation_key: str
     claim_token: int
     session_id: str
-    cues: tuple[HermesV2CueOutput | StatefulCueOutput, ...]
+    cues: tuple[CodexV2CueOutput | StatefulCueOutput, ...]
 
     def __post_init__(self):
         _validate_schema_version(self.schema_version)
@@ -433,7 +427,7 @@ def _validated_result(value: object) -> StatefulSubtitleResult:
         ) from error
 
 
-def _input_cue_json(cue: HermesV2CueInput) -> dict[str, object]:
+def _input_cue_json(cue: CodexV2CueInput) -> dict[str, object]:
     return {
         "cue_id": cue.cue_id,
         "external_ja": cue.external_ja,
@@ -444,7 +438,7 @@ def _input_cue_json(cue: HermesV2CueInput) -> dict[str, object]:
     }
 
 
-def _output_cue_json(cue: HermesV2CueOutput | StatefulCueOutput) -> dict[str, object]:
+def _output_cue_json(cue: CodexV2CueOutput | StatefulCueOutput) -> dict[str, object]:
     data = {
         "cue_id": cue.cue_id,
         "repaired_ja": cue.repaired_ja,
@@ -592,7 +586,7 @@ def _load_json_object(
     return parsed
 
 
-def _parse_input_cue(value: object) -> HermesV2CueInput:
+def _parse_input_cue(value: object) -> CodexV2CueInput:
     if type(value) is not dict:
         raise StatefulTranslatorValidationError(
             "each stateful package cue must be a JSON object"
@@ -617,7 +611,7 @@ def _parse_input_cue(value: object) -> HermesV2CueInput:
             "stateful package context must be JSON arrays"
         )
     try:
-        return HermesV2CueInput(
+        return CodexV2CueInput(
             cue_id=value["cue_id"],
             external_ja=value["external_ja"],
             stt_ja=value["stt_ja"],
@@ -631,7 +625,7 @@ def _parse_input_cue(value: object) -> HermesV2CueInput:
         ) from error
 
 
-def _parse_output_cue(value: object) -> HermesV2CueOutput | StatefulCueOutput:
+def _parse_output_cue(value: object) -> CodexV2CueOutput | StatefulCueOutput:
     if type(value) is not dict:
         raise StatefulTranslatorValidationError(
             "each stateful result cue must be a JSON object"
@@ -645,7 +639,7 @@ def _parse_output_cue(value: object) -> HermesV2CueOutput | StatefulCueOutput:
             "stateful result cue fields are not exact"
         )
     try:
-        return HermesV2CueOutput(
+        return CodexV2CueOutput(
             cue_id=value["cue_id"],
             repaired_ja=value["repaired_ja"],
             ko=value["ko"],
@@ -756,7 +750,7 @@ def validate_stateful_result(
         from dataclasses import replace
         validated_result = replace(validated_result, cues=tuple(
             (StatefulCueOutput(c.cue_id, c.repaired_ja, c.ko, c.absorbed_into)
-             if absorption or c.absorbed_into is not None else HermesV2CueOutput(c.cue_id, c.repaired_ja, c.ko))
+             if absorption or c.absorbed_into is not None else CodexV2CueOutput(c.cue_id, c.repaired_ja, c.ko))
             if type(c) is StatefulCueOutput else c
             for c in validated_result.cues))
     extended = any(getattr(c, "absorbed_into", None) is not None for c in validated_result.cues)
@@ -1075,14 +1069,17 @@ class StatefulTranslatorSessionPremintAdapter:
 
 def build_stateful_translator_command(
     session_id: str,
-    settings: HermesExecutionSettings,
+    settings,
 ) -> list[str]:
-    """Build a native command from the pinned Stage11 profile snapshot."""
+    """Retired Hermes command builder; the target runtime is Codex CLI only."""
+    raise StatefulTranslatorValidationError(
+        "legacy Hermes command execution is disabled; use the Codex CLI runner"
+    )
 
     session_id = _validate_session_id(session_id)
     if type(settings) is not HermesExecutionSettings:
         raise StatefulTranslatorValidationError(
-            "resolved Stage11 Hermes profile settings are required"
+            "legacy Hermes profile settings are required"
         )
     return [
         STATEFUL_TRANSLATOR_EXECUTABLE,
