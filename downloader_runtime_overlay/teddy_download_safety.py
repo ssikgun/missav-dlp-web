@@ -1572,11 +1572,41 @@ def is_storage_error(error):
     return False
 
 
+# The master playlist was refused with HTTP 403/429: stop the whole download
+# task. Set from an explicit marker on the raised error, never from its text.
+PLAYLIST_BLOCKED_KIND = 'playlist_blocked'
+
+
+def playlist_block_http_status(error):
+    """Return the 403/429 status when ``error`` (or what it wraps) stops the task.
+
+    yt-dlp re-raises extractor errors as DownloadError and keeps the original in
+    ``exc_info``; Python keeps it in ``__cause__``/``__context__``.
+    """
+    stack = [error]
+    seen = set()
+    while stack:
+        current = stack.pop()
+        if current is None or id(current) in seen:
+            continue
+        seen.add(id(current))
+        if getattr(current, 'teddy_stops_task', False) is True:
+            return getattr(current, 'teddy_playlist_http_status', None) or -1
+        exc_info = getattr(current, 'exc_info', None)
+        if isinstance(exc_info, tuple) and len(exc_info) >= 2 and isinstance(exc_info[1], BaseException):
+            stack.append(exc_info[1])
+        stack.append(getattr(current, '__cause__', None))
+        stack.append(getattr(current, '__context__', None))
+    return None
+
+
 def failure_kind(error):
     if is_storage_error(error):
         return 'storage'
     if isinstance(error, DownloadSafetyError):
         return 'safety'
+    if playlist_block_http_status(error) is not None:
+        return PLAYLIST_BLOCKED_KIND
     return ''
 
 

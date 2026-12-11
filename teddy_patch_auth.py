@@ -3,7 +3,7 @@ import hashlib
 
 
 BOOTSTRAP = Path("teddy_bootstrap.py")
-FINAL_BOOTSTRAP_SHA256 = 'b96850dbfaa585f5cf2abb3fdbe328030706fc159aba8875656fe2c775e433f3'
+FINAL_BOOTSTRAP_SHA256 = 'f05e94846d9c42bc6704615ad208b45469379823895eeb448eadc53b2a5f96d6'
 
 
 def replace_once(old, new, label):

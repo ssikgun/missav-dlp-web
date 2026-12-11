@@ -8,8 +8,15 @@ master-playlist request is sent:
   public proxy, no direct connection);
 - if the setting is missing, nothing is sent and the lookup stops;
 - if the proxy cannot be reached, the lookup stops (no direct fallback);
+- ``NO_PROXY`` / ``no_proxy`` in the environment cannot send it around the
+  proxy: libcurl would otherwise skip an explicit proxy for matching hosts
+  (``*`` matches all), so the request uses its own session with environment
+  proxy settings off and an empty no-proxy list;
 - HTTP 403 / 429 is recorded and the lookup stops at once (no further TLS
-  fingerprint, cookie or yt-dlp retry).
+  fingerprint, cookie or yt-dlp retry). The raised error also carries an
+  explicit ``teddy_stops_task`` marker and the status code, so the download
+  task handler stops the whole task (no route fallback, no auto re-queue)
+  without having to read the error text.
 """
 
 import os
@@ -22,17 +29,40 @@ BLOCK_STATUSES = (403, 429)
 
 
 class PlaylistFetchStopped(ExtractorError):
-    """The playlist lookup was stopped on purpose; callers must not retry it."""
+    """The playlist lookup was stopped on purpose; callers must not retry it.
 
-    def __init__(self, msg, status):
+    ``teddy_stops_task`` is True only for HTTP 403/429: then the whole download
+    task must stop. Other stops (missing/failed proxy, unusable playlist) keep
+    the task's existing retry policy.
+    """
+
+    def __init__(self, msg, status, http_status=None, stops_task=False):
         super().__init__(msg, expected=True)
         self.teddy_playlist_status = status
+        self.teddy_playlist_http_status = http_status
+        self.teddy_stops_task = bool(stops_task)
 
 
 def proxy_url_from_env(environ=None):
     environ = os.environ if environ is None else environ
     value = str(environ.get(PROXY_ENV) or '').strip()
     return value or None
+
+
+def open_vpn_only_session(http):
+    """Session for the playlist request that ignores every proxy env setting.
+
+    ``trust_env=False`` and an explicit empty ``NOPROXY`` both stop libcurl from
+    reading ``NO_PROXY``/``no_proxy`` (which would bypass the explicit proxy) and
+    ``HTTP(S)_PROXY``/``ALL_PROXY``. Setting NOPROXY ourselves keeps this true on
+    older curl_cffi versions whose ``trust_env=False`` does not set it.
+    """
+    try:
+        from curl_cffi import CurlOpt
+        options = {CurlOpt.NOPROXY: ''}
+    except Exception:  # fake clients in tests
+        options = {'NOPROXY': ''}
+    return http.Session(trust_env=False, curl_options=options)
 
 
 def fetch_master_playlist(
@@ -62,6 +92,22 @@ def fetch_master_playlist(
     proxies = {'http': proxy_url, 'https': proxy_url}
 
     tag = 'm3u8+cf' if cookie else 'm3u8'
+    session = open_vpn_only_session(http)
+    try:
+        return _fetch_with_session(
+            session, master_url, base_headers, impersonate_targets, check_state,
+            record_status, proxies, tag, cookie, ua, log,
+        )
+    finally:
+        close = getattr(session, 'close', None)
+        if callable(close):
+            close()
+
+
+def _fetch_with_session(
+    session, master_url, base_headers, impersonate_targets, check_state,
+    record_status, proxies, tag, cookie, ua, log,
+):
     connection_errors = 0
     for tgt in impersonate_targets:
         check_state()
@@ -71,7 +117,7 @@ def fetch_master_playlist(
         if ua:
             headers['User-Agent'] = ua
         try:
-            response = http.get(
+            response = session.get(
                 master_url,
                 impersonate=tgt,
                 timeout=15,
@@ -94,6 +140,8 @@ def fetch_master_playlist(
             raise PlaylistFetchStopped(
                 f'재생 목록 요청이 HTTP {status} 응답으로 거부되어 이번 조회를 중단합니다. (VPN 경유, 재시도 없음)',
                 f'http_{status}',
+                http_status=status,
+                stops_task=True,
             )
         if status == 200 and '#EXTM3U' in (response.text or ''):
             record_status('ok', status)

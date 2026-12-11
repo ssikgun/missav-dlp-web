@@ -336,6 +336,15 @@ def _dispatch_download(task_id, url):
             # Storage failures must never trigger Direct/Proxy/VPN route fallback.
             # local_result_path is intentionally retained for publish-only retry.
             return
+        if result.get('error_kind') == teddy_download_safety.PLAYLIST_BLOCKED_KIND:
+            # The master playlist was refused (HTTP 403/429) through the VPN.
+            # Stop the whole task: no route fallback and no proxy retry.
+            print(
+                f'[Routing] 재생 목록 403/429 -> 작업 전체 중단, 경로 전환 없음 '
+                f'({decision.get("site") or "unknown"})',
+                flush=True,
+            )
+            return
 
         error_message = result.get('error') or ''
         recoverable = teddy_routing.should_fallback(teddy_network, error_message)

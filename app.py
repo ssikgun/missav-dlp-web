@@ -988,6 +988,9 @@ def auto_retry_monitor():
                     if t.get('error_kind') in ('storage', 'safety') or teddy_mp4_queue.owns_task_record(DOWNLOAD_DIR, tid, t):
                         # Do not redownload an MP4-stage task through the network retry monitor.
                         continue
+                    if t.get('error_kind') == teddy_download_safety.PLAYLIST_BLOCKED_KIND:
+                        # 재생 목록이 403/429로 거부된 작업은 자동 재등록하지 않는다 (수동 재시작만).
+                        continue
                     with download_queue.mutex:
                         if tid in download_queue.queue:
                             continue
