@@ -21,6 +21,11 @@ from curl_cffi import requests as cffi_requests
 import teddy_subtitle_status
 import teddy_download_safety
 import teddy_mp4_queue
+import teddy_playlist_fetch
+
+# 재생 목록(m3u8) 요청 전용 원본 curl_cffi 모듈. teddy_bootstrap이 cffi_requests를
+# 경로별 래퍼로 바꿔도 이 참조는 그대로라서, 재생 목록은 항상 VPN 프록시만 쓴다.
+PLAYLIST_HTTP = cffi_requests
 
 # surrit.com CDN의 Cloudflare 봇 차단 통과용 브라우저 TLS 지문 후보.
 # 실사용상 Firefox 지문이 가장 잘 통과되어 Firefox 전용으로 시도한다.
@@ -631,31 +636,36 @@ class MyCustomMissAV(InfoExtractor):
         final_formats = []
         cf_cookie, cf_ua = None, None  # (선택) 수동 cf_clearance 쿠키 / User-Agent
 
-        def fetch_m3u8(cookie=None, ua=None):
-            """여러 TLS 지문으로 마스터 m3u8을 받아 실제 m3u8(#EXTM3U)인지 검증. 본문 반환 or None."""
-            for tgt in IMPERSONATE_TARGETS:
-                teddy_check_task_state()
-                try:
-                    h = {'Referer': referer, 'Origin': origin, **CROSS_SITE_HEADERS}
-                    if cookie:
-                        h['Cookie'] = cookie
-                    if ua:
-                        h['User-Agent'] = ua
-                    r = cffi_requests.get(master_url, impersonate=tgt, timeout=15, headers=h)
-                    teddy_check_task_state()
-                    tag = 'm3u8+cf' if cookie else 'm3u8'
-                    print(f'[{tag}] {tgt} 응답코드: {r.status_code}', flush=True)
-                    if r.status_code == 200 and '#EXTM3U' in r.text:
-                        return r.text
-                except ExtractorError:
-                    raise
-                except Exception as e:
-                    teddy_check_task_state()
-                    print(f'⚠️ m3u8 fetch ({tgt}) 실패: {e}', flush=True)
-            teddy_check_task_state()
-            return None
+        def record_playlist_status(state, http_status):
+            """재생 목록 조회 결과를 작업 기록에 남긴다 (조회 자체에는 영향 없음)."""
+            print(f'[m3u8] 재생 목록 조회 상태: {state} (VPN 전용)', flush=True)
+            task = tasks.get(task_id) if task_id else None
+            if not task:
+                return
+            task['playlist_fetch_state'] = state
+            task['playlist_fetch_http_status'] = http_status
+            task['playlist_fetch_route'] = 'vpn'
+            task['playlist_fetch_at'] = int(time.time())
+            try:
+                save_tasks()
+            except Exception as e:
+                print(f'⚠️ 재생 목록 상태 저장 실패: {e}', flush=True)
 
-        # 1차: 쿠키 없이 마스터 m3u8 직접 시도
+        def fetch_m3u8(cookie=None, ua=None):
+            """마스터 m3u8을 VPN(GLUETUN_PROXY_URL)으로만 받는다. 본문 반환 or None.
+            설정 누락·프록시 연결 실패·HTTP 403/429는 직접 연결이나 재시도 없이 조회를 중단한다."""
+            return teddy_playlist_fetch.fetch_master_playlist(
+                PLAYLIST_HTTP,
+                master_url,
+                {'Referer': referer, 'Origin': origin, **CROSS_SITE_HEADERS},
+                IMPERSONATE_TARGETS,
+                teddy_check_task_state,
+                record_playlist_status,
+                cookie=cookie,
+                ua=ua,
+            )
+
+        # 1차: 쿠키 없이 마스터 m3u8 시도 (VPN 전용)
         m_text = fetch_m3u8()
 
         # 세그먼트는 쿠키 없이 헤더(Sec-Fetch cross-site)만으로 통과한다(브라우저 실측 확인).
@@ -701,11 +711,12 @@ class MyCustomMissAV(InfoExtractor):
                     })
                     print(f'[포맷] {quality_label} -> {quality_url}', flush=True)
 
-        # 그래도 결과가 없으면 yt-dlp 네트워킹(impersonate + 쿠키)으로 폴백
+        # 결과가 없어도 yt-dlp로 다시 조회하지 않는다: yt-dlp 경로는 VPN 프록시를 거치지 않는다.
         if not final_formats:
-            print('⚠️ 직접 m3u8 추출 실패 → yt-dlp 폴백', flush=True)
-            final_formats = self._extract_m3u8_formats(
-                master_url, video_id, 'mp4', m3u8_id='hls', headers=fmt_headers,
+            record_playlist_status('no_formats', None)
+            raise ExtractorError(
+                '재생 목록에서 화질 정보를 얻지 못했습니다. VPN 없이 다시 조회하지 않고 중단합니다.',
+                expected=True,
             )
 
         final_formats.sort(key=lambda x: x.get('quality', 0) or x.get('height', 0) or 0, reverse=True)

@@ -27,7 +27,7 @@ COPY downloader_runtime_overlay/teddy_download_safety.py /app/teddy_download_saf
 
 # Source + patch scripts must all parse before any build-time mutation.
 RUN python -m py_compile \
-    app.py teddy_spoofdpi.py teddy_downloader_admin.py teddy_downloader_admin_smoke.py teddy_patch_downloader_admin.py \
+    app.py teddy_playlist_fetch.py teddy_playlist_fetch_smoke.py teddy_spoofdpi.py teddy_downloader_admin.py teddy_downloader_admin_smoke.py teddy_patch_downloader_admin.py \
     teddy_entrypoint.py teddy_network.py teddy_vpn_health.py teddy_proxy_pool.py teddy_subtitle_status.py \
     teddy_routing.py teddy_duplicates.py teddy_ownership.py teddy_ownership_smoke.py teddy_logging.py teddy_storage.py teddy_browser_config.py teddy_auth.py \
     teddy_discovery_runtime.py teddy_discovery_download_api.py teddy_discovery_runtime_smoke.py teddy_library_api.py teddy_public_origin.py teddy_title_exclusion.py teddy_title_exclusion_smoke.py teddy_library_delete_dryrun.py teddy_library_delete_commit.py teddy_library_discovery_writer.py teddy_library_delete_activity.py teddy_library_delete_dryrun_smoke.py teddy_library_delete_commit_smoke.py teddy_library_discovery_writer_smoke.py teddy_library_delete_activity_smoke.py teddy_library_delete_jellyfin_smoke.py teddy_discovery_ui_shell_smoke.py teddy_library_ui_smoke.py teddy_file_management_navigation_smoke.py teddy_subtitle_status_ui_smoke.py teddy_discovery_download_api_smoke.py \
@@ -97,10 +97,11 @@ RUN grep -Fq "def _fetch_segment_with_network_recovery(task_id, seg_url, headers
 
 # Patched runtime must compile and satisfy explicit semantic markers.
 RUN python -m py_compile \
-    app.py teddy_entrypoint.py teddy_bootstrap.py teddy_vpn_health.py teddy_network.py \
+    app.py teddy_playlist_fetch.py teddy_entrypoint.py teddy_bootstrap.py teddy_vpn_health.py teddy_network.py \
     teddy_proxy_pool.py teddy_routing.py teddy_duplicates.py teddy_generic.py teddy_123av.py teddy_library_api.py teddy_hls_transport.py teddy_hls_benchmark.py \
     teddy_browser_config.py teddy_auth.py teddy_discovery_runtime.py teddy_discovery_download_api.py teddy_patch_routing.py
 RUN python teddy_verify_build.py runtime
+RUN python teddy_playlist_fetch_smoke.py
 
 # Teddy UI / file-manager / routing patches.
 RUN python teddy_patch_index.py
