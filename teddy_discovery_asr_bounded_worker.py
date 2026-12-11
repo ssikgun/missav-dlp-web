@@ -34,6 +34,7 @@ VM122_USER = "teddy"
 REMOTE_WORKER_PORT = 8091
 LOCAL_FORWARD_PORT = 18091
 WORKER_RUNTIME_SECONDS = 900
+MAX_WORKER_EPOCHS = 24
 WORKER_READY_TIMEOUT_SECONDS = 120
 REQUEST_TIMEOUT_SECONDS = 900
 MIN_FREE_VRAM_MIB = 3500
@@ -199,7 +200,9 @@ class WorkerSession:
         for raw in iter(stream.readline, b""):
             line = raw.decode("utf-8", errors="replace").strip()
             self._record(line)
-            # Remote output is held only for fixed-marker checks and is never printed.
+            # Persist only fixed GPU status markers and bounded numeric diagnostics.
+            if re.fullmatch(r"GPU_SAMPLE=(?:LOW FREE_MIB=[0-9]{1,8} MIN_MIB=[0-9]{1,8}|QUERY_FAILED CONSECUTIVE=[1-3])", line):
+                print(f"VM122 {line}", flush=True)
             self.lines.append(line)
             self.messages.put(line)
 
@@ -453,6 +456,7 @@ class BoundedTargetedASRSession:
         self._cleanup_attempted = False
         self._cleanup_ok: bool | None = None
         self._remote_failure: str | None = None
+        self._worker_epochs = 0
         self.request_count = 0
         self.runtime_identity = client.runtime_identity
         self.engine_version = client.engine_version
@@ -460,8 +464,38 @@ class BoundedTargetedASRSession:
     def __enter__(self):
         return self
 
+    def _restart_after_runtime_limit(self):
+        worker = self._worker
+        if worker is None:
+            raise BoundedASRWorkerError("VM122_WORKER_EXITED_BEFORE_REQUEST")
+        if worker.process.poll() is None:
+            return
+        worker.reader.join(timeout=5)
+        if worker.reader.is_alive():
+            raise BoundedASRWorkerError("VM122_WORKER_EXIT_UNVERIFIED")
+        if worker.remote_failure != "RUNTIME_LIMIT":
+            raise BoundedASRWorkerError("VM122_WORKER_EXITED_BEFORE_REQUEST")
+        if not worker.stop():
+            self._remote_failure = worker.remote_failure
+            raise BoundedASRWorkerError(
+                "VM122_WORKER_CLEANUP_UNVERIFIED_RUNTIME_LIMIT"
+            )
+        self._worker = None
+        if self._worker_epochs >= MAX_WORKER_EPOCHS:
+            raise BoundedASRWorkerError("VM122_WORKER_EPOCH_LIMIT")
+        try:
+            self._worker = self._lifecycle.start_worker()
+        except BaseException:
+            self._state = "START_FAILED"
+            raise
+        self._worker_epochs += 1
+
     def _start(self):
         if self._state == "READY":
+            if self._worker is None:
+                raise BoundedASRWorkerError("VM122_WORKER_EXITED_BEFORE_REQUEST")
+            if self._worker.process.poll() is not None:
+                self._restart_after_runtime_limit()
             if self._worker is None or self._worker.process.poll() is not None:
                 raise BoundedASRWorkerError("VM122_WORKER_EXITED_BEFORE_REQUEST")
             return
@@ -471,6 +505,7 @@ class BoundedTargetedASRSession:
         try:
             self._tunnel = self._lifecycle.start_tunnel()
             self._worker = self._lifecycle.start_worker()
+            self._worker_epochs = 1
             self._state = "READY"
         except BaseException as error:
             self._state = "START_FAILED"
@@ -540,7 +575,9 @@ class BoundedTargetedASRSession:
                     f"WORKER_OR_TUNNEL_CLEANUP_UNVERIFIED_{self._remote_failure}"
                 ) from error
             raise
-        if self._remote_failure:
+        if self._remote_failure and not (
+            self._remote_failure == "RUNTIME_LIMIT" and exc_type is None
+        ):
             raise BoundedASRWorkerError("VM122_REMOTE_" + self._remote_failure) from exc_value
         return False
 
@@ -595,5 +632,6 @@ class BoundedTargetedASRTransport:
 __all__ = [
     "BoundedASRWorkerConfig", "BoundedASRWorkerError",
     "BoundedASRWorkerLifecycle", "BoundedTargetedASRSession",
-    "BoundedTargetedASRTransport", "CONFIG_PATH", "WORKER_RUNTIME_SECONDS",
+    "BoundedTargetedASRTransport", "CONFIG_PATH", "MAX_WORKER_EPOCHS",
+    "WORKER_RUNTIME_SECONDS",
 ]

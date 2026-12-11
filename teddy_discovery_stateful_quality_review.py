@@ -167,6 +167,7 @@ class QualityReviewInputCue:
     proximity_asr_evidence: ReviewProximityASREvidence | None = None
     asr_source_quality: ASRSourceQualityHint | None = None
     targeted_second_evidence: TargetedSecondEvidenceReviewProjection | None = None
+    translation_requested_audio: bool = False
 
     def __post_init__(self):
         _identifier(self.cue_id)
@@ -189,6 +190,10 @@ class QualityReviewInputCue:
             _validate(self.proximity_asr_evidence, ReviewProximityASREvidence)
         if self.asr_source_quality is not None:
             _validate(self.asr_source_quality, ASRSourceQualityHint)
+        if type(self.translation_requested_audio) is not bool:
+            raise QualityReviewError("invalid translation audio request marker")
+        if self.translation_requested_audio and self.targeted_second_evidence is None:
+            raise QualityReviewError("translation audio marker requires targeted evidence")
         if self.targeted_second_evidence is not None:
             if type(self.targeted_second_evidence) is not TargetedSecondEvidenceReviewProjection:
                 raise QualityReviewError(
@@ -196,9 +201,9 @@ class QualityReviewInputCue:
                 )
             self.targeted_second_evidence.__post_init__()
             if (
-                self.asr_source_quality is None
-                or self.asr_source_quality.action
-                != ASR_SOURCE_REQUIRE_SECOND_EVIDENCE
+                not self.translation_requested_audio
+                and (self.asr_source_quality is None
+                     or self.asr_source_quality.action != ASR_SOURCE_REQUIRE_SECOND_EVIDENCE)
             ):
                 raise QualityReviewError(
                     "targeted evidence is attached to a non-REQUIRE cue"
@@ -299,6 +304,8 @@ def _encode(value):
                     cue.pop("asr_source_quality", None)
                 if cue.get("targeted_second_evidence") is None:
                     cue.pop("targeted_second_evidence", None)
+                if not cue["translation_requested_audio"]:
+                    cue.pop("translation_requested_audio")
         elif isinstance(value, QualityReviewResult):
             if data.get("source_translation_session_id") is None:
                 data.pop("source_translation_session_id", None)
@@ -775,7 +782,7 @@ def _parse(payload, model, cue_model):
     cues = []
     for cue in raw_cues:
         if cue_model is QualityReviewInputCue:
-            optional_fields = {"asr_source_quality", "targeted_second_evidence"}
+            optional_fields = {"asr_source_quality", "targeted_second_evidence", "translation_requested_audio"}
             required_fields = {field.name for field in fields(cue_model)} - optional_fields
             if (
                 type(cue) is not dict

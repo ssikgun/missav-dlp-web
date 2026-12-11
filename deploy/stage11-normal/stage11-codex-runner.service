@@ -1,0 +1,36 @@
+[Unit]
+Description=Stage11 isolated Codex CLI socket runner
+After=network-online.target
+Wants=network-online.target
+ConditionPathIsExecutable=/usr/local/bin/codex
+
+[Service]
+Type=simple
+User=stage11-codex
+Group=stage11-codex
+WorkingDirectory=/var/lib/stage11-codex/work
+Environment=CODEX_HOME=/var/lib/stage11-codex/.codex
+Environment=STAGE11_CODEX_MODEL=gpt-6-luna
+Environment=STAGE11_CODEX_REASONING_EFFORT=medium
+UMask=0077
+RuntimeDirectory=stage11-codex
+RuntimeDirectoryMode=0770
+ExecStart=/usr/bin/python3 /opt/missav-dlp-web/deploy/stage11-normal/stage11_codex_runner.py
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectHome=true
+ReadWritePaths=/var/lib/stage11-codex /run/stage11-codex
+RestrictSUIDSGID=true
+LockPersonality=true
+TasksMax=16
+LimitNOFILE=1024
+
+[Install]
+WantedBy=multi-user.target

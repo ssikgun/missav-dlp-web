@@ -8,10 +8,7 @@ from pathlib import Path
 import stat
 import tempfile
 
-from teddy_discovery_stage11_hermes_profile import (
-    HermesExecutionSettings,
-    STAGE11_HERMES_TIMEOUT_ENV_NAMES,
-)
+from teddy_discovery_stage11_codex_profile import CodexExecutionSettings
 from teddy_discovery_alignment_acceptance import (
     AlignmentAcceptancePolicy,
     REJECT_EXTERNAL,
@@ -85,15 +82,7 @@ def expect_raises(kind, callback, marker):
 
 
 def _settings():
-    return HermesExecutionSettings(
-        profile_name="subtitle-translator",
-        provider="openai-codex",
-        model="synthetic-model",
-        reasoning_effort="max",
-        hermes_version="synthetic-offline",
-        config_sha256="a" * 64,
-        timeout_env_supported=STAGE11_HERMES_TIMEOUT_ENV_NAMES,
-    )
+    return CodexExecutionSettings()
 
 
 def _package_from_inline(prompt):
@@ -115,9 +104,9 @@ class OfflineInvoke:
         self.translation_generations = []
         self.settings_seen = []
 
-    def __call__(self, prompt, directory, label, validator, *, hermes_settings, reuse_only=False):
+    def __call__(self, prompt, directory, label, validator, *, codex_settings, reuse_only=False):
         self.calls.append((label, reuse_only))
-        self.settings_seen.append(hermes_settings.evidence())
+        self.settings_seen.append(codex_settings.evidence())
         if label in {"ja-master-adjudication", "ja-master-targeted-readjudication"}:
             payload = json.loads(prompt.decode().split("SOURCE_BOUND_GROUP=", 1)[1])
             group = payload["group"]
@@ -255,16 +244,16 @@ class ReceiptOfflineInvoke(OfflineInvoke):
         super().__init__(**kwargs)
         self.model_calls = 0
 
-    def __call__(self, prompt, directory, label, validator, *, hermes_settings, reuse_only=False):
+    def __call__(self, prompt, directory, label, validator, *, codex_settings, reuse_only=False):
         # Error types/messages mirror NativeNormalFirstPass.invoke in reuse mode.
         receipt_path = Path(directory) / (label + ".offline-receipt.json")
         if label.startswith("part-") and receipt_path.exists():
             stored = json.loads(receipt_path.read_text(encoding="utf-8"))
             if stored["prompt"] != prompt.decode("utf-8"):
-                raise Stage11ControllerArtifactError("native receipt is detached from its stored prompt")
+                raise Stage11ControllerArtifactError("Codex receipt is detached from its stored prompt")
             return validator(stored["output"].encode("utf-8"))
         if reuse_only:
-            raise Stage11ControllerArtifactError("completed first-pass output lacks an execution receipt")
+            raise Stage11ControllerArtifactError("completed first-pass output lacks a Codex receipt")
         self.model_calls += 1
         outputs = []
 
@@ -273,7 +262,7 @@ class ReceiptOfflineInvoke(OfflineInvoke):
             return validator(raw)
 
         result = super().__call__(prompt, directory, label, capture,
-                                  hermes_settings=hermes_settings, reuse_only=False)
+                                  codex_settings=codex_settings, reuse_only=False)
         if label.startswith("part-"):
             receipt_path.write_text(json.dumps({
                 "prompt": prompt.decode("utf-8"), "output": outputs[-1].decode("utf-8"),
@@ -317,8 +306,8 @@ class FakeNativeInvokeOwner:
         self._verified_attempts = []
         self.settings_seen = []
 
-    def invoke(self, prompt, directory, label, validator, *, hermes_settings, reuse_only=False):
-        self.settings_seen.append((label, hermes_settings, reuse_only))
+    def invoke(self, prompt, directory, label, validator, *, codex_settings, reuse_only=False):
+        self.settings_seen.append((label, codex_settings, reuse_only))
         self._verified_attempts.append({"label": label, "attempt": 1})
         return "synthetic-stage-result"
 
@@ -353,7 +342,7 @@ def main():
         base = Path(tmp)
         owner = FakeNativeInvokeOwner()
         current = settings
-        previous = replace(settings, model="previous-synthetic-model")
+        previous = replace(settings, timeout_seconds=30)
         bound, bound_owner = _stage_bound_native_invoke(owner.invoke, current)
         require(bound_owner is owner, "NATIVE_STAGE_OWNER_PRESERVED")
         prior_dir = _private_subdir(base, "completed-stage")
@@ -362,23 +351,23 @@ def main():
         prefix.with_suffix(".prompt.txt").write_bytes(prompt)
         prefix.with_suffix(".prompt.txt").chmod(0o600)
         prefix.with_suffix(".receipt.json").write_text(json.dumps({
-            "hermes_execution_settings": previous.evidence(),
+            "codex_execution_settings": previous.evidence(),
         }, sort_keys=True), encoding="utf-8")
         prefix.with_suffix(".receipt.json").chmod(0o600)
         require(bound(prompt, prior_dir, "ja-master", lambda raw: raw,
-                      hermes_settings=current, reuse_only=False) == "synthetic-stage-result",
+                      codex_settings=current, reuse_only=False) == "synthetic-stage-result",
                 "COMPLETED_STAGE_INVOKED")
         require(owner.settings_seen[-1][1] == previous,
                 "COMPLETED_STAGE_KEEPS_ORIGINAL_PROFILE")
-        require(owner._verified_attempts[-1]["hermes_execution_settings"] == previous.evidence(),
+        require(owner._verified_attempts[-1]["codex_execution_settings"] == previous.evidence(),
                 "STAGE_ATTEMPT_PROOF_RECORDS_ACTUAL_PROFILE")
         expect_raises(V2DHold, lambda: bound(
             b"changed source-bound prompt", prior_dir, "ja-master", lambda raw: raw,
-            hermes_settings=current, reuse_only=False,
+            codex_settings=current, reuse_only=False,
         ), "CHANGED_INPUT_CANNOT_REUSE_OLD_NATIVE_RECEIPT")
         fresh_dir = _private_subdir(base, "unstarted-stage")
         bound(prompt, fresh_dir, "ja-master-new", lambda raw: raw,
-              hermes_settings=current, reuse_only=False)
+              codex_settings=current, reuse_only=False)
         require(owner.settings_seen[-1][1] == current,
                 "UNSTARTED_STAGE_USES_CURRENT_PROFILE")
     with tempfile.TemporaryDirectory(prefix="s11-v2d-smoke-") as tmp:
@@ -410,7 +399,7 @@ def main():
             }
         _smoke_outside_runner.targeted_outside_span = _smoke_outside_span
         result = run_v2d_pipeline(
-            _plan(True), invoke=invoke, hermes_settings=settings,
+            _plan(True), invoke=invoke, codex_settings=settings,
             staging_root=staging, output_directory=output, claim_token=1,
             targeted_runner=_smoke_outside_runner,
         )
@@ -439,7 +428,7 @@ def main():
             fractional_master, result.translation, result.review
         ), "ZERO_LENGTH_AFTER_FINAL_ROUNDING_REJECTED")
         expect_raises(V2DError, lambda: run_v2d_pipeline(
-            _plan(True), invoke=OfflineInvoke(), hermes_settings=settings,
+            _plan(True), invoke=OfflineInvoke(), codex_settings=settings,
             staging_root=staging, output_directory=output, claim_token=1,
         ), "EXISTING_OUTPUT_COLLISION")
 
@@ -447,7 +436,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="s11-v2d-asr-only-") as tmp:
         base = Path(tmp)
         result = run_v2d_pipeline(
-            _plan(False), invoke=OfflineInvoke(), hermes_settings=settings,
+            _plan(False), invoke=OfflineInvoke(), codex_settings=settings,
             staging_root=_private_subdir(base, "staging"),
             output_directory=_private_subdir(base, "output"), claim_token=2,
         )
@@ -473,7 +462,7 @@ def main():
         rejected_invoke = OfflineInvoke(needs_audio_evidence=True)
         rejected_runner = OfflineTargetedRunner(bundle.asr_result.runtime_identity)
         result = run_v2d_pipeline(
-            plan, invoke=rejected_invoke, hermes_settings=settings,
+            plan, invoke=rejected_invoke, codex_settings=settings,
             staging_root=_private_subdir(base, "staging"),
             output_directory=_private_subdir(base, "output"), claim_token=7,
             targeted_runner=rejected_runner,
@@ -491,7 +480,7 @@ def main():
         invoke = OfflineInvoke(uncertain=True)
         output = _private_subdir(base, "output")
         result = run_v2d_pipeline(
-            _plan(False), invoke=invoke, hermes_settings=settings,
+            _plan(False), invoke=invoke, codex_settings=settings,
             staging_root=_private_subdir(base, "staging"), output_directory=output,
             claim_token=3,
         )
@@ -506,7 +495,7 @@ def main():
         output = _private_subdir(base, "output")
         result = run_v2d_pipeline(
             _plan(False), invoke=OfflineInvoke(needs_audio_evidence=True),
-            hermes_settings=settings, staging_root=_private_subdir(base, "staging"),
+            codex_settings=settings, staging_root=_private_subdir(base, "staging"),
             output_directory=output, claim_token=8,
         )
         require(result.state == "HOLD" and result.reason_code ==
@@ -526,7 +515,7 @@ def main():
         asr_result = plan.review_set._source_bundle.asr_result
         targeted_runner = OfflineTargetedRunner(asr_result.runtime_identity)
         requested = run_v2d_pipeline(
-            plan, invoke=invoke, hermes_settings=settings,
+            plan, invoke=invoke, codex_settings=settings,
             staging_root=staging, output_directory=output, claim_token=11,
             targeted_runner=targeted_runner,
         )
@@ -570,7 +559,7 @@ def main():
         resume_output = _private_subdir(base, "resume-output")
         resumed = run_v2d_pipeline(
             plan, invoke=OfflineInvoke(needs_audio_evidence=True),
-            hermes_settings=settings, staging_root=staging,
+            codex_settings=settings, staging_root=staging,
             output_directory=resume_output, claim_token=11, reuse_only=True,
             targeted_runner=InvalidOfflineTargetedRunner(asr_result.runtime_identity),
         )
@@ -584,7 +573,7 @@ def main():
         never_run = InvalidOfflineTargetedRunner(asr_result.runtime_identity)
         corrupt_resume = run_v2d_pipeline(
             plan, invoke=OfflineInvoke(needs_audio_evidence=True),
-            hermes_settings=settings, staging_root=staging,
+            codex_settings=settings, staging_root=staging,
             output_directory=corrupt_output, claim_token=11, reuse_only=True,
             targeted_runner=never_run,
         )
@@ -603,7 +592,7 @@ def main():
         output = _private_subdir(base, "output")
         invalid_runner = InvalidOfflineTargetedRunner(plan.review_set._source_bundle.asr_result.runtime_identity)
         result = run_v2d_pipeline(
-            plan, invoke=invoke, hermes_settings=settings,
+            plan, invoke=invoke, codex_settings=settings,
             staging_root=_private_subdir(base, "staging"), output_directory=output,
             claim_token=12, targeted_runner=invalid_runner,
         )
@@ -620,7 +609,7 @@ def main():
         runner = OfflineTargetedRunner(plan.review_set._source_bundle.asr_result.runtime_identity)
         runner.targeted_outside_span = _smoke_outside_span
         result = run_v2d_pipeline(
-            plan, invoke=invoke, hermes_settings=settings,
+            plan, invoke=invoke, codex_settings=settings,
             staging_root=_private_subdir(base, "staging"), output_directory=output,
             claim_token=13, targeted_runner=runner,
         )
@@ -706,7 +695,7 @@ def main():
         staging = _private_subdir(base, "staging")
         invoke = OfflineInvoke()
         first_run = run_v2d_pipeline(
-            plan, invoke=invoke, hermes_settings=settings, staging_root=staging,
+            plan, invoke=invoke, codex_settings=settings, staging_root=staging,
             output_directory=_private_subdir(base, "output"), claim_token=4,
         )
         require(first_run.state == "CLEAN_SRT_READY", "IDENTITY_BASELINE_READY")
@@ -735,7 +724,7 @@ def main():
         staging = _private_subdir(base, "staging")
         first_invoke = OfflineInvoke()
         first_run = run_v2d_pipeline(
-            _plan(False), invoke=first_invoke, hermes_settings=settings,
+            _plan(False), invoke=first_invoke, codex_settings=settings,
             staging_root=staging, output_directory=_private_subdir(base, "output-1"),
             claim_token=9,
         )
@@ -750,17 +739,17 @@ def main():
             def __init__(self):
                 self.calls = []
 
-            def __call__(self, prompt, directory, label, validator, *, hermes_settings, reuse_only=False):
+            def __call__(self, prompt, directory, label, validator, *, codex_settings, reuse_only=False):
                 self.calls.append((label, reuse_only))
                 require(reuse_only, "RESUME_CACHE_LIVE_CALL_FORBIDDEN")
                 return first_invoke(
                     prompt, directory, label, validator,
-                    hermes_settings=hermes_settings, reuse_only=True,
+                    codex_settings=codex_settings, reuse_only=True,
                 )
 
         replay = ReceiptReplayOnly()
         _, resumed = translate_ja_master(
-            first_run.master, invoke=replay, hermes_settings=settings,
+            first_run.master, invoke=replay, codex_settings=settings,
             staging_root=staging, claim_token=9, reuse_only=True,
         )
         require(result_path.read_bytes() == expected_raw, "VERIFIED_RESULT_CACHE_REBUILT")
@@ -775,7 +764,7 @@ def main():
         plan = _plan(False)
         invoke = OfflineInvoke(whole_fails=True)
         result = run_v2d_pipeline(
-            plan, invoke=invoke, hermes_settings=settings,
+            plan, invoke=invoke, codex_settings=settings,
             staging_root=staging, output_directory=_private_subdir(base, "output"), claim_token=6,
         )
         require(result.state == "CLEAN_SRT_READY", "FIXED_64_FALLBACK_READY")
@@ -797,7 +786,7 @@ def main():
         def retry_fixed_64():
             retry = OfflineInvoke()
             _, retried = translate_ja_master(
-                result.master, invoke=retry, hermes_settings=settings,
+                result.master, invoke=retry, codex_settings=settings,
                 staging_root=staging, claim_token=6,
             )
             return retry, retried
@@ -861,7 +850,7 @@ def main():
         runner = OfflineTargetedRunner(asr_identity)
         result = run_v2d_pipeline(
             plan, invoke=OfflineInvoke(whole_fails=True, needs_audio_evidence=True),
-            hermes_settings=settings, staging_root=staging,
+            codex_settings=settings, staging_root=staging,
             output_directory=_private_subdir(base, "output"), claim_token=15,
             targeted_runner=runner,
         )
@@ -885,7 +874,7 @@ def main():
         try:
             stale = run_v2d_pipeline(
                 plan, invoke=OfflineInvoke(whole_fails=True, needs_audio_evidence=True),
-                hermes_settings=settings, staging_root=staging,
+                codex_settings=settings, staging_root=staging,
                 output_directory=_private_subdir(base, "output-retry"), claim_token=15,
                 reuse_only=True, targeted_runner=InvalidOfflineTargetedRunner(asr_identity),
             )
@@ -905,7 +894,7 @@ def main():
         staging = _private_subdir(base, "staging")
         fresh = ReceiptOfflineInvoke(whole_fails=True)
         result = run_v2d_pipeline(
-            _plan(False), invoke=fresh, hermes_settings=settings,
+            _plan(False), invoke=fresh, codex_settings=settings,
             staging_root=staging, output_directory=_private_subdir(base, "output"), claim_token=16,
         )
         require(result.state == "CLEAN_SRT_READY"
@@ -919,7 +908,7 @@ def main():
             executor = ReceiptOfflineInvoke()
             try:
                 _, retried = translate_ja_master(
-                    result.master, invoke=executor, hermes_settings=settings,
+                    result.master, invoke=executor, codex_settings=settings,
                     staging_root=staging, claim_token=16,
                 )
             except V2DHold as hold:
@@ -967,7 +956,7 @@ def main():
         try:
             bound, _ = _stage_bound_native_invoke(owner.invoke, settings)
             translate_ja_master(
-                result.master, invoke=bound, hermes_settings=settings,
+                result.master, invoke=bound, codex_settings=settings,
                 staging_root=staging, claim_token=16,
             )
         except V2DError as error:

@@ -1,0 +1,7 @@
+# Add after the Codex socket service is reviewed and the candidate is ready.
+services:
+  missav-dlp-web:
+    group_add:
+      - "986"
+    volumes:
+      - /run/stage11-codex:/run/stage11-codex:ro

@@ -19,11 +19,11 @@ from teddy_discovery_asr_audio import (
     ASRAudioUnsafeTimelineError,
     ASRAudioValidationError,
 )
-import teddy_discovery_stage11_normal_mode as normal_mode
 from teddy_discovery_stage11_controller import (
     ALIGNMENT_NOT_ATTEMPTED,
     EXTERNAL_JA_TRANSPORT_FAILURE,
     Stage11ControllerResult,
+    Stage11ControllerValidationError,
     V2_ROUTE_ASR_ONLY,
 )
 from teddy_discovery_stage11_deployment import Stage11DeploymentTransportError
@@ -709,11 +709,19 @@ def main():
             "TITLE_FAILURE_ISOLATION",
         )
 
-        # The actual Normal Mode guard rejects a valid canonical .ts holding
-        # before ASR, external-JA acquisition or Hermes, then Stage12 records
-        # only that title as terminal and proceeds to the next PENDING title.
-        ts_root = Path(temp) / "non-mp4-isolation-artifacts"
-        ts_root.mkdir()
+        # CT108 disabled the legacy Normal Mode. The canonical-MP4 guard now
+        # lives in the Codex queue path (private_batch.run_private_batch): a
+        # valid canonical .ts holding must be rejected after the title lock
+        # and holding resolution but BEFORE any job directory, baseline ASR,
+        # external-JA acquisition, targeted ASR or Codex work, and only that
+        # title may fail while the neighbouring titles are still processed.
+        import os
+        import socket as socket_module
+        import stat as stat_module
+        import teddy_discovery_stage11_private_batch as private_batch
+        import teddy_discovery_stage12_review_track as review_track
+        from teddy_discovery_asr import ASRError
+
         ts_records = (
             records[0],
             replace(
@@ -723,6 +731,151 @@ def main():
             ),
             records[2],
         )
+        mp4_control_records = records[:3]
+        codex_sock = Path(temp) / "codex-unconnected.sock"
+        sock_owner = socket_module.socket(socket_module.AF_UNIX)
+        sock_owner.bind(str(codex_sock))  # an inode only: never listened on or connected to
+
+        def run_private_queue(name, queue_records):
+            queue_root = Path(temp) / name
+            queue_root.mkdir(mode=0o700)
+            queue_root.chmod(0o700)
+            queue_store = Stage12RolloutStateStore(queue_root / "queue.sqlite3")
+            queue_store.initialize_from_inventory(
+                Stage12HoldingsInventoryReport(queue_records)
+            )
+            by_title = {record.dvd_id: record for record in queue_records}
+            baseline_calls: list[str] = []
+            external_calls: list[str] = []
+            targeted_calls: list[str] = []
+            resolver_calls: list[str] = []
+            lock_probes: dict[str, str] = {}
+
+            def holding_resolver(dvd_id):
+                resolver_calls.append(dvd_id)
+                # The per-title lock is held while the queue path inspects it.
+                probe = try_acquire_title_lock(dvd_id, queue_root / "locks")
+                lock_probes[dvd_id] = probe.status
+                if probe.acquired:
+                    probe.release()
+                record = by_title[dvd_id]
+                return {
+                    "holding_id": record.holding_id,
+                    "storage_root": "jav",
+                    "relative_path": record.media_path_identity,
+                    "dvd_id": dvd_id,
+                    "parse_status": "MATCHED",
+                    "parse_method": "smoke",
+                    "size_bytes": record.source_size_bytes,
+                    "mtime_ns": record.source_mtime_ns,
+                    "present": 1,
+                }
+
+            def baseline_transcriber(video):
+                baseline_calls.append(video.dvd_id)
+                raise ASRError("synthetic stop after the MP4 guard")
+
+            def external_ja_attempt(*_args, **_kwargs):
+                external_calls.append("external_ja")
+                raise AssertionError("external JA must not run in this smoke")
+
+            def targeted_runner(*_args, **_kwargs):
+                targeted_calls.append("targeted")
+                raise AssertionError("targeted ASR must not run in this smoke")
+
+            saved_queue = review_track.DURABLE_PRIVATE_REVIEW_QUEUE
+            saved_socket = os.environ.get("STAGE11_CODEX_SOCKET")
+            review_track.DURABLE_PRIVATE_REVIEW_QUEUE = queue_root
+            os.environ["STAGE11_CODEX_SOCKET"] = str(codex_sock)
+            try:
+                outcomes = private_batch.run_private_batch(
+                    queue_root,
+                    approved_titles=frozenset(by_title),
+                    batch_size=len(by_title),
+                    limits=None,
+                    holding_resolver=holding_resolver,
+                    baseline_transcriber=baseline_transcriber,
+                    external_ja_attempt=external_ja_attempt,
+                    targeted_runner=targeted_runner,
+                )
+            finally:
+                review_track.DURABLE_PRIVATE_REVIEW_QUEUE = saved_queue
+                if saved_socket is None:
+                    os.environ.pop("STAGE11_CODEX_SOCKET", None)
+                else:
+                    os.environ["STAGE11_CODEX_SOCKET"] = saved_socket
+            require(
+                not external_calls and not targeted_calls,
+                "CODEX_QUEUE_NO_EXTERNAL_OR_TARGETED_WORK",
+            )
+            return (queue_root, queue_store, outcomes, baseline_calls,
+                    resolver_calls, lock_probes)
+
+        (ts_queue_root, ts_queue_store, ts_outcomes, ts_baseline_calls,
+         ts_resolver_calls, ts_lock_probes) = run_private_queue(
+            "codex-queue-non-mp4", ts_records
+        )
+        ts_failure_state = ts_queue_store.get("AAA-002")
+        ts_failure_provenance = json.loads(
+            ts_failure_state.last_transition_provenance_json
+        )
+        require(
+            ts_resolver_calls == ["AAA-001", "AAA-002", "AAA-003"]
+            and ts_lock_probes == {
+                "AAA-001": "BUSY", "AAA-002": "BUSY", "AAA-003": "BUSY",
+            },
+            "CODEX_QUEUE_TITLE_LOCK_HELD_DURING_NON_MP4_PROCESSING",
+        )
+        require(
+            ts_baseline_calls == ["AAA-001", "AAA-003"]
+            and "AAA-002" not in ts_baseline_calls,
+            "CANONICAL_TS_REJECTED_BEFORE_BASELINE_ASR_AND_NEIGHBOURS_STILL_RUN",
+        )
+        require(
+            not (ts_queue_root / "AAA-002").exists()
+            and (ts_queue_root / "AAA-001").is_dir()
+            and (ts_queue_root / "AAA-003").is_dir()
+            and stat_module.S_IMODE((ts_queue_root / "AAA-001").stat().st_mode) == 0o700,
+            "CANONICAL_TS_CREATES_NO_JOB_DIRECTORY",
+        )
+        require(
+            ts_outcomes == {
+                "AAA-001": STATE_FAILED_RETRYABLE,
+                "AAA-002": STATE_FAILED_RETRYABLE,
+                "AAA-003": STATE_FAILED_RETRYABLE,
+            }
+            and ts_failure_state.status == STATE_FAILED_RETRYABLE
+            and ts_failure_state.last_transition_reason == "ValueError"
+            and ts_failure_provenance["private_review"] is True
+            and ts_queue_store.get("AAA-001").last_transition_reason == "ASRError"
+            and ts_queue_store.get("AAA-003").last_transition_reason == "ASRError"
+            and all(
+                ts_queue_store.get(dvd_id).status != STATE_PUBLISHED
+                for dvd_id in ("AAA-001", "AAA-002", "AAA-003")
+            ),
+            "CANONICAL_TS_CODEX_QUEUE_TITLE_SCOPED_FAILURE_NOT_PUBLISHED",
+        )
+
+        # Control: the identical queue with an MP4 AAA-002 does reach baseline
+        # ASR, so the .ts extension alone is what the guard rejected above.
+        (mp4_queue_root, mp4_queue_store, mp4_outcomes, mp4_baseline_calls,
+         _mp4_resolver_calls, _mp4_lock_probes) = run_private_queue(
+            "codex-queue-mp4-control", mp4_control_records
+        )
+        require(
+            mp4_baseline_calls == ["AAA-001", "AAA-002", "AAA-003"]
+            and (mp4_queue_root / "AAA-002").is_dir()
+            and mp4_queue_store.get("AAA-002").last_transition_reason == "ASRError"
+            and mp4_outcomes["AAA-002"] == STATE_FAILED_RETRYABLE,
+            "MP4_CONTROL_REACHES_BASELINE_ASR_UNLIKE_CANONICAL_TS",
+        )
+        sock_owner.close()
+
+        # The Stage12 owner still isolates a title-scoped Stage11 controller
+        # error as terminal (FAILED_TERMINAL), keeps the per-title lock held
+        # during processing and publishes only the neighbouring titles.
+        ts_root = Path(temp) / "non-mp4-isolation-artifacts"
+        ts_root.mkdir()
         ts_store = Stage12RolloutStateStore(
             Path(temp) / "non-mp4-isolation.sqlite3"
         )
@@ -732,42 +885,13 @@ def main():
         ts_calls: list[str] = []
         default_ts_controller = controller_for(ts_root, ts_records, ts_calls)
         downstream_calls: list[str] = []
-        ts_record = ts_records[1]
-        ts_mode_artifacts = ts_root / "normal-mode-artifacts"
-        ts_mode_staging = ts_root / "normal-mode-staging"
-        ts_mode_artifacts.mkdir(mode=0o700)
-        ts_mode_staging.mkdir(mode=0o700)
 
-        def normal_mode_controller(dvd_id):
+        def terminal_guard_controller(dvd_id):
             if dvd_id != "AAA-002":
                 return default_ts_controller(dvd_id)
             ts_calls.append(dvd_id)
-            holding = {
-                "holding_id": ts_record.holding_id,
-                "storage_root": "jav",
-                "relative_path": ts_record.media_path_identity,
-                "dvd_id": dvd_id,
-                "parse_status": "MATCHED",
-                "parse_method": "smoke",
-                "size_bytes": ts_record.source_size_bytes,
-                "mtime_ns": ts_record.source_mtime_ns,
-                "present": 1,
-            }
-            def forbidden(name):
-                def invoke(*_args, **_kwargs):
-                    downstream_calls.append(name)
-                    raise AssertionError(name + " must not run for canonical .ts")
-                return invoke
-            return normal_mode.run_one_title_normal_mode(
-                dvd_id,
-                artifact_root=ts_mode_artifacts,
-                stateful_staging_root=ts_mode_staging,
-                claim_token=1,
-                baseline_transcriber=forbidden("whisper"),
-                external_ja_attempt=forbidden("external_ja"),
-                first_pass_runner=forbidden("hermes"),
-                acceptance_policy=None,
-                holding_resolver=lambda _title: holding,
+            raise Stage11ControllerValidationError(
+                "canonical MP4 required: Codex queue guard rejected canonical .ts"
             )
 
         ts_title_locks = ts_root.parent / "non-mp4-title-locks"
@@ -779,7 +903,7 @@ def main():
                 probe.status == "BUSY",
                 "NON_MP4_STAGE12_LOCK_HELD_DURING_TITLE_PROCESSING",
             )
-            return normal_mode_controller(dvd_id)
+            return terminal_guard_controller(dvd_id)
 
         ts_runner = Stage12BatchRunner(
             store=ts_store,
@@ -795,18 +919,12 @@ def main():
         ts_result = ts_runner.run(
             Stage12BatchSelection(3, ("AAA-001", "AAA-002", "AAA-003"))
         )
-        ts_failure_state = ts_store.get("AAA-002")
         ts_failure_provenance = json.loads(
-            ts_failure_state.last_transition_provenance_json
-        )
-        ts_failure = json.loads(
-            next(ts_mode_artifacts.glob("*/normal-failure-*.json")).read_bytes()
+            ts_store.get("AAA-002").last_transition_provenance_json
         )
         require(
             ts_calls == ["AAA-001", "AAA-002", "AAA-003"]
             and downstream_calls == []
-            and ts_failure["error_type"] == "Stage11ControllerValidationError"
-            and "normal mode requires canonical MP4 input" in ts_failure["reason"]
             and ts_failure_provenance["error_type"]
             == "Stage11ControllerValidationError"
             and ts_result.titles[1].final_state == STATE_FAILED_TERMINAL
@@ -816,7 +934,7 @@ def main():
             and ts_result.titles[2].final_state == STATE_PUBLISHED
             and ts_publisher.calls == ["AAA-001", "AAA-003"]
             and "AAA/AAA-002/AAA-002.ko.srt" not in ts_nas.published,
-            "CANONICAL_TS_TERMINAL_ISOLATION_NO_ASR_HERMES_OR_PUBLISH",
+            "CANONICAL_TS_TERMINAL_ISOLATION_NO_ASR_CODEX_OR_PUBLISH",
         )
 
         # ASR validation/configuration errors remain systemic. Only Normal

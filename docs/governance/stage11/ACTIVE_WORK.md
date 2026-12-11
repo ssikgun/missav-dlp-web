@@ -1,3 +1,27 @@
+## 2026-12-11 KST — durable tick non-MP4 정체 수정 (시험 사본, 미적용)
+
+**S11-MVP001 / IN_PROGRESS.**
+
+- 읽기 전용 확인: 운영 큐에는 현재 `PENDING` 제목이 없고 non-.mp4 `PENDING`도 없으며, 최근 tick 기록에 같은 오류가 반복되지는 않았습니다. 즉 이 정체는 아직 실제로 일어나지 않았고 non-MP4 제목이 들어오면 일어날 수 있는 위험입니다.
+- 수정(시험 사본의 공개용 브랜치 `claude/ct108-canonical-sync-20261211-public`에만 적용, 운영 미적용): `teddy_discovery_stage11_durable_tick`이 베이스라인 전에 정규 홀딩 형식을 확인해 `mp4`가 아니면 `PENDING`에서 `FAILED_RETRYABLE`(reason `STAGE11_TICK_NON_MP4_HOLDING`)로 옮기고, 제목 단위의 결정적 베이스라인 거부(`ASRValidationError`, `FullTitleASRValidationError`, `CanonicalHoldingValidationError`)도 `STAGE11_TICK_BASELINE_REJECTED_<오류형>`으로 옮깁니다. 일시적 소스/전송 오류는 그대로 `PENDING`에 두고 예외를 올립니다. 이 reason은 private-batch 재개 허용 목록에 없어 자동 재선택되지 않고 다음 tick이 새 제목을 입장시킵니다.
+- 새 가짜 자료 시험 `teddy_discovery_stage11_durable_tick_smoke.py`와 기존 5개, 거버넌스 검사 통과. 운영 적용은 Teddy 승인 후 별도로 합니다.
+
+---
+
+## 2026-12-11 KST — CT108 운영 코드를 정본으로 올리는 브랜치 (로컬 검증, 미게시)
+
+**S11-MVP001 / IN_PROGRESS.**
+
+- 현재 상태: PR #2(`13098813`)와 PR #3(`5f6dbb29`)은 Git에는 있지만 CT108 운영본에는 아직 없습니다. 운영본(`04e8e867`)이 정본이 되도록 공개용 브랜치 `claude/ct108-canonical-sync-20261211-public`를 만들었습니다. CT108 서버의 유닛 파일(v2 서비스·타이머, review-pilot 서비스·타이머)은 서버에만 두고 이 저장소에는 올리지 않습니다. 이 기록 시점에는 아직 GitHub에 올리지 않았습니다.
+- 브랜치 커밋: `04e8e867`(CT108 운영 코드), `34e0e4f1`(PR #2 split-translation receipt reuse를 CT108 v2d 위에 다시 적용), `51cfc83c`(`v2d_independent_recovery_smoke`를 Codex v2d 런타임에 맞춤), `606d6892`(`stage12_batch_smoke`의 non-MP4 구간을 Codex 큐 경로 확인으로 교체), `9a06668c`(이 기록), `6d7a2abe`(`durable_tick`의 non-MP4 정체 수정, 아래 항목), 그리고 맨 위의 기록 정리 커밋. 앞의 시험 커밋은 시험 쪽만 바꿨습니다.
+- 로컬 시험 5개 통과: `v2d_smoke`, `v2d_independent_recovery_smoke`, `stage12_replacement_smoke`, `subtitle_publish_smoke`, `stage12_batch_smoke`. 가짜 자료와 권한 없는 사용자로 돌렸고 운영 경로·서비스·DB·NAS·Jellyfin·모델·네트워크는 쓰지 않았습니다. 이것은 코드/시험 PASS이며 제품 품질이나 운영 PASS가 아닙니다.
+- 알려진 시험 불일치: `v2d_independent_recovery_smoke`는 이 CT108 합치기 이전, outside-span 승격 커밋(`03b30599`)부터 이미 실패하고 있었습니다. 지금 시험은 outside-span이 아닌 정렬된 external-only 큐 픽스처로 같은 확인 항목을 유지합니다.
+- 확인한 사항(읽기만, 실행 안 함): Codex 큐 경로에서 MP4가 아닌 제목은 `run_private_batch`가 `FAILED_RETRYABLE`(reason `ValueError`)로 기록하며 자동으로 다시 집어 가지 않고 다른 제목을 막지 않습니다. 그러나 `teddy_discovery_stage11_durable_tick`에서는 이 검사에 닿기 전에 베이스라인 단계에서 먼저 실패해, 제목이 `PENDING`으로 남아 새 제목 입장을 막을 수 있습니다. 자세한 근거는 CURRENT_HANDOFF의 같은 날짜 항목을 봅니다. 코드는 바꾸지 않았고 수정 방법만 제안했습니다.
+- 남은 일(각각 Teddy 승인 필요): ① 공개용 브랜치를 GitHub에 올리기(Teddy 승인됨, 올린 뒤 이 기록 갱신), ② CT108 시험 사본에서 확인, ③ 라이브 적용. 보류: `teddy_discovery_stage12_bulk_runner`의 옛 Hermes 경로 정리, 위 non-MP4 `PENDING` 정체 문제의 수정 여부.
+- 계약 문서(PROJECT_CONTRACT, Stage11 계약)는 이번에 고치지 않았습니다.
+
+---
+
 ## 2026-12-08 KST — CAWB-039 six-cue evidence triage (private candidate)
 
 - Exact join by original ASR source ID: 41 unresolved rows = 41 unique IDs; 6 post-translation requests = 6 unique IDs; intersection 0; total 47 unique source IDs. No duplicate counting.

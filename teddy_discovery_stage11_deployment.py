@@ -34,6 +34,9 @@ from teddy_discovery_asr_source import (
     ASRMediaSourceReader,
     ASR_MEDIA_TEMP_RESERVE_BYTES,
 )
+from teddy_discovery_stage11_codex_profile import (
+    stage11_codex_settings,
+)
 from teddy_discovery_quality_review_session import (
     QualityReviewSessionError,
     validate_canonical_review_execution_session_id,
@@ -1455,6 +1458,9 @@ class SSHRemoteHermesBridge:
         *,
         runner: Callable = subprocess.run,
     ):
+        raise Stage11DeploymentValidationError(
+            "legacy CT120/Hermes bridge is disabled; Stage11 uses Codex CLI"
+        )
         if not callable(runner):
             raise Stage11DeploymentValidationError("remote runner must be callable")
         self.config = config
@@ -1537,7 +1543,10 @@ class SSHRemoteHermesBridge:
         )
 
     def resolve_stage11_hermes_settings(self):
-        """Read the active Stage11 profile and runtime timeout support only."""
+        """Retired CT120 profile lookup; never contacts the legacy host."""
+        raise Stage11DeploymentValidationError(
+            "legacy Hermes profile lookup is disabled; Stage11 uses Codex CLI"
+        )
         try:
             raw = self._python(
                 REMOTE_PROFILE_SETTINGS_PROBE,
@@ -2567,14 +2576,9 @@ class Stage11DeploymentDependencies:
     _first_pass_capture: Callable
     _external_capture: Callable
 
-    def resolve_hermes_settings(self):
-        """Resolve one read-only profile/runtime snapshot from the Hermes host."""
-        resolver = getattr(self.remote_bridge, "resolve_stage11_hermes_settings", None)
-        if not callable(resolver):
-            raise Stage11DeploymentValidationError(
-                "Stage11 Hermes profile resolver is unavailable"
-            )
-        return resolver()
+    def resolve_codex_settings(self):
+        # Fixed policy is local; resolving it never contacts CT120.
+        return stage11_codex_settings()
 
     def controller_kwargs(self) -> dict[str, Callable]:
         """Return only the existing controller-facing callable contract."""
@@ -2653,7 +2657,11 @@ def build_stage11_deployment_dependencies(
     targeted_artifact_provider: Callable | None = None,
     audio_chunk_iterator: Callable = iter_audio_chunks,
 ) -> Stage11DeploymentDependencies:
-    """Build deployment values and feed them into the existing live factory."""
+    """Legacy CT120 builder retained but disabled for Stage11 Codex V2."""
+
+    raise Stage11DeploymentValidationError(
+        "CODEX_V2_QUEUE_BINDING_REQUIRED: legacy CT120/Hermes deployment is disabled"
+    )
 
     if type(config) is not Stage11DeploymentConfig:
         raise Stage11DeploymentValidationError(
@@ -2799,7 +2807,7 @@ def build_stage11_deployment_dependencies(
             "remote_task_for_session": remote_task_for_session,
             "runner_options": asr_native_options,
         },
-        hermes_settings_resolver=bridge.resolve_stage11_hermes_settings,
+        codex_settings_resolver=stage11_codex_settings,
         hybrid_review_options={
             "originals_provider": originals_registry.originals_provider,
             "runner_options": hybrid_native_options,

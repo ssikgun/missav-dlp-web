@@ -51,7 +51,7 @@ from teddy_discovery_stage11_utterance_groups import (
     validate_utterance_review_plan,
 )
 # Keep the translator's semantic envelope and exact validators unchanged.
-from teddy_discovery_hermes_v2 import HermesV2CueInput
+from teddy_discovery_codex_v2 import CodexV2CueInput
 from teddy_discovery_stateful_translator import (
     STATEFUL_TRANSLATOR_PRIVATE_FILE_MODE,
     STATEFUL_TRANSLATOR_SCHEMA_VERSION,
@@ -76,6 +76,7 @@ from teddy_discovery_stateful_controller import (
 from teddy_discovery_stateful_parts import (
     StatefulPartsAssemblyError,
     assemble_stateful_result,
+    has_runaway_repetition,
     build_stateful_part_plan,
     parse_stateful_part,
     serialize_stateful_part,
@@ -85,7 +86,7 @@ from teddy_discovery_stage11_controller import (
     Stage11ControllerError,
     Stage11ControllerValidationError,
 )
-from teddy_discovery_stage11_hermes_profile import HermesExecutionSettings
+from teddy_discovery_stage11_codex_profile import CodexExecutionSettings
 from teddy_discovery_stage11_ja_master import ROUTE_EXTERNAL_ALIGNMENT_ACCEPTED
 from teddy_discovery_asr import ASRResult, ASRRuntimeIdentity, ASRSegment, ASRWord
 from teddy_discovery_asr_artifact import serialize_asr_result
@@ -124,13 +125,15 @@ from teddy_discovery_targeted_second_evidence_runner import (
 from teddy_discovery_targeted_second_evidence_artifact import (
     MAX_TARGETED_SECOND_EVIDENCE_ARTIFACT_BYTES,
     TargetedSecondEvidenceArtifact,
+    TargetedSecondEvidenceWindowCheckpoint,
     parse_targeted_second_evidence_artifact_bytes,
+    read_targeted_second_evidence_window_checkpoint,
     serialize_targeted_second_evidence_artifact,
     targeted_second_evidence_artifact_from_execution,
     write_targeted_second_evidence_artifact,
+    write_targeted_second_evidence_window_checkpoint,
 )
 from teddy_discovery_targeted_second_evidence_projection import (
-    TARGETED_SECOND_EVIDENCE_STATUS_PRESENT_UNRESOLVED,
     project_targeted_second_evidence_artifact,
 )
 from teddy_discovery_stateful_quality_review import (
@@ -168,6 +171,7 @@ from teddy_discovery_ko_srt import generate_korean_srt
 V2D_SCHEMA_VERSION = 1
 V2D_MAX_JSON_BYTES = 16 * 1024 * 1024
 V2D_MAX_PROMPT_BYTES = 128_000
+V2D_DEFAULT_GROUP_BATCH_PROMPT_BYTES = 64_000
 V2D_SESSION_NAMESPACE = uuid.UUID("ea07da43-06a2-5412-a85b-f3b65c9f4b6d")
 V2D_OUTPUT_NAMES = (
     "ja-master-v1.json",
@@ -193,12 +197,12 @@ class V2DLimitStop(V2DError):
 class V2DExecutionLimits:
     """Explicit limits required for any Native-backed V2-D model execution."""
 
-    max_hermes_attempts: int
+    max_codex_attempts: int
     max_wall_seconds: int | float
 
     def __post_init__(self):
-        if type(self.max_hermes_attempts) is not int or self.max_hermes_attempts < 1:
-            raise V2DError("max_hermes_attempts must be a positive integer")
+        if type(self.max_codex_attempts) is not int or self.max_codex_attempts < 1:
+            raise V2DError("max_codex_attempts must be a positive integer")
         if (type(self.max_wall_seconds) not in (int, float)
                 or not math.isfinite(float(self.max_wall_seconds))
                 or self.max_wall_seconds <= 0):
@@ -229,7 +233,7 @@ class _V2DRunBudget:
             raise V2DError("explicit V2-D execution limits are required")
         self.limits = limits
         self.started = time.monotonic()
-        self.hermes_attempts = 0
+        self.codex_attempts = 0
         self.targeted_asr_requests = 0
         self.gpu_diagnostic_requests = 0
         self.gpu_diagnostic_audio_ms = 0
@@ -245,11 +249,11 @@ class _V2DRunBudget:
                 or seconds < 0 or self.remaining() < float(seconds)):
             raise V2DLimitStop(reason)
 
-    def reserve_hermes(self, timeout_seconds: int | float):
-        if self.hermes_attempts >= self.limits.max_hermes_attempts:
-            raise V2DLimitStop("HERMES_ATTEMPT_LIMIT")
-        self.require_time(timeout_seconds, reason="WALL_TIME_LIMIT_BEFORE_HERMES_ATTEMPT")
-        self.hermes_attempts += 1
+    def reserve_codex(self, timeout_seconds: int | float):
+        if self.codex_attempts >= self.limits.max_codex_attempts:
+            raise V2DLimitStop("CODEX_ATTEMPT_LIMIT")
+        self.require_time(timeout_seconds, reason="WALL_TIME_LIMIT_BEFORE_CODEX_ATTEMPT")
+        self.codex_attempts += 1
 
     def reserve_targeted_asr(self, timeout_seconds: int | float):
         self.require_time(timeout_seconds, reason="WALL_TIME_LIMIT_BEFORE_TARGETED_ASR")
@@ -273,9 +277,9 @@ class _V2DRunBudget:
 
     def evidence(self) -> dict[str, object]:
         return {
-            "max_hermes_attempts": self.limits.max_hermes_attempts,
+            "max_codex_attempts": self.limits.max_codex_attempts,
             "max_wall_seconds": self.limits.max_wall_seconds,
-            "hermes_attempts_started": self.hermes_attempts,
+            "codex_attempts_started": self.codex_attempts,
             "targeted_asr_requests_started": self.targeted_asr_requests,
             "gpu_diagnostic_requests_started": self.gpu_diagnostic_requests,
             "gpu_diagnostic_audio_ms": self.gpu_diagnostic_audio_ms,
@@ -1631,27 +1635,49 @@ def _build_initial_targeted_requests(
 
 
 def _execute_targeted_plan(plan: TargetedSecondEvidencePlan, *, asr_result: ASRResult,
-                           targeted_transport, audio_window_provider) -> TargetedSecondEvidenceExecution:
-    """Use the existing bounded window runner and binding contracts."""
+                           targeted_transport, audio_window_provider,
+                           cached_results=None, checkpoint_writer=None) -> TargetedSecondEvidenceExecution:
+    """Use the bounded window runner and persist each validated response."""
     if type(plan) is not TargetedSecondEvidencePlan or plan.source_snapshot != asr_result.source_snapshot:
         raise V2DHold("TARGETED_ASR_PLAN_SOURCE_MISMATCH")
     if not callable(audio_window_provider):
         raise V2DHold("TARGETED_ASR_AUDIO_PROVIDER_UNAVAILABLE")
+    cached = {} if cached_results is None else cached_results
+    if type(cached) is not dict:
+        raise V2DHold("TARGETED_ASR_CHECKPOINT_SET_INVALID")
+    if checkpoint_writer is not None and not callable(checkpoint_writer):
+        raise V2DHold("TARGETED_ASR_CHECKPOINT_WRITER_UNAVAILABLE")
     results = []
     for window in plan.windows:
+        cached_result = cached.get(window.window_id)
+        if cached_result is not None:
+            if (
+                type(cached_result) is not TargetedSecondEvidenceWindowResult
+                or cached_result.source_snapshot != plan.source_snapshot
+                or cached_result.window_id != window.window_id
+                or cached_result.window_start_ms != window.start_ms
+                or cached_result.window_end_ms != window.end_ms
+                or cached_result.plan_binding_sha256 != plan.binding_sha256
+            ):
+                raise V2DHold("TARGETED_ASR_CHECKPOINT_BINDING_MISMATCH")
+            results.append(cached_result)
+            continue
         segments = transcribe_targeted_window(
             window, source_snapshot=plan.source_snapshot,
             targeted_transport=targeted_transport,
             audio_window_provider=audio_window_provider,
         )
-        results.append(TargetedSecondEvidenceWindowResult(
+        result = TargetedSecondEvidenceWindowResult(
             source_snapshot=plan.source_snapshot,
             window_id=window.window_id,
             window_start_ms=window.start_ms,
             window_end_ms=window.end_ms,
             segments=segments,
             plan_binding_sha256=plan.binding_sha256,
-        ))
+        )
+        if checkpoint_writer is not None:
+            checkpoint_writer(window, result)
+        results.append(result)
     bindings = bind_targeted_second_evidence(plan, tuple(results))
     return TargetedSecondEvidenceExecution(
         plan=plan,
@@ -1660,8 +1686,33 @@ def _execute_targeted_plan(plan: TargetedSecondEvidencePlan, *, asr_result: ASRR
     )
 
 
-def build_v2d_targeted_asr_adapter(*, holding_resolver, source_provider, targeted_transport,
-                                   audio_chunk_iterator=iter_audio_chunks):
+def _safe_targeted_asr_failure_suffix(error):
+    """Return only a fixed worker code or exception type, never its message."""
+    current = error
+    visited = set()
+    while current is not None and id(current) not in visited:
+        visited.add(id(current))
+        error_type = type(current)
+        if (error_type.__module__ == "teddy_discovery_asr_bounded_worker"
+                and error_type.__name__ == "BoundedASRWorkerError"):
+            candidate = str(current)
+            if (0 < len(candidate) <= 96 and candidate.isascii()
+                    and candidate == candidate.upper()
+                    and all(character.isalnum() or character == "_" for character in candidate)):
+                return candidate
+        current = current.__cause__
+    name = type(error).__name__.upper()
+    if (0 < len(name) <= 64 and name.isascii()
+            and all(character.isalnum() or character == "_" for character in name)):
+        return name
+    return "UNKNOWN"
+
+
+def build_v2d_targeted_asr_adapter(
+    *, holding_resolver, source_provider, targeted_transport,
+    audio_chunk_iterator=iter_audio_chunks,
+    post_targeted_asr_reserve_seconds_provider=None,
+):
     """Lazily reuse Stage11's protected source copy and bounded worker session.
 
     The adapter is called only after translation explicitly requests audio
@@ -1672,15 +1723,145 @@ def build_v2d_targeted_asr_adapter(*, holding_resolver, source_provider, targete
     engine_version = getattr(targeted_transport, "engine_version", None)
     if type(runtime_identity) is not ASRRuntimeIdentity or type(engine_version) is not str or not engine_version:
         raise V2DError("targeted ASR runtime identity is unavailable")
+    if (post_targeted_asr_reserve_seconds_provider is not None
+            and not callable(post_targeted_asr_reserve_seconds_provider)):
+        raise V2DError("post-targeted-ASR reserve provider must be callable")
 
-    def execute_for_snapshot(source_snapshot, operation, *, window_count: int):
+    checkpoint_root: Path | None = None
+    prepared_checkpoints = {}
+
+    def configure_checkpoint_directory(path):
+        nonlocal checkpoint_root
+        if path is None:
+            checkpoint_root = None
+            prepared_checkpoints.clear()
+            return
+        target = Path(path)
+        if not target.is_absolute() or ".." in target.parts:
+            raise V2DError("targeted ASR checkpoint directory must be absolute")
+        checkpoint_root = target
+        prepared_checkpoints.clear()
+
+    def checkpoint_plan_key(asr_result, plan):
+        return (
+            str(checkpoint_root),
+            _sha(serialize_asr_result(asr_result)),
+            plan.binding_sha256,
+        )
+
+    def checkpoint_context_directory(asr_result, plan, *, create: bool):
+        if checkpoint_root is None:
+            return None, _sha(serialize_asr_result(asr_result))
+        if type(asr_result) is not ASRResult or type(plan) is not TargetedSecondEvidencePlan:
+            raise V2DHold("TARGETED_ASR_CHECKPOINT_CONTEXT_INVALID")
+        baseline_sha = _sha(serialize_asr_result(asr_result))
+        try:
+            stage_root = _private_dir(checkpoint_root.parent)
+            if checkpoint_root.exists() or checkpoint_root.is_symlink():
+                root = _private_dir(checkpoint_root)
+            elif create:
+                root = _private_child(
+                    stage_root, checkpoint_root.name, create=True,
+                )
+            else:
+                return None, baseline_sha
+            context_raw = _wire({
+                "source_snapshot": {
+                    "dvd_id": plan.source_snapshot.dvd_id,
+                    "canonical_video_relative": plan.source_snapshot.canonical_video_relative,
+                    "source_size": plan.source_snapshot.source_size,
+                    "source_mtime_ns": plan.source_snapshot.source_mtime_ns,
+                },
+                "baseline_asr_artifact_sha256": baseline_sha,
+                "runtime_identity": {
+                    "engine": runtime_identity.engine,
+                    "model": runtime_identity.model,
+                    "device": runtime_identity.device,
+                    "compute_type": runtime_identity.compute_type,
+                    "cpu_threads": runtime_identity.cpu_threads,
+                    "num_workers": runtime_identity.num_workers,
+                },
+                "engine_version": engine_version,
+                "policy_version": STAGE11_TARGETED_SECOND_EVIDENCE_WINDOW_POLICY_V1.version,
+                "binding_sha256": plan.binding_sha256,
+            })
+            context_name = _sha(context_raw)
+            context_path = root / context_name
+            if context_path.exists() or context_path.is_symlink():
+                context_dir = _private_dir(context_path)
+            elif create:
+                context_dir = _private_child(root, context_name, create=True)
+            else:
+                return None, baseline_sha
+            return context_dir, baseline_sha
+        except V2DHold:
+            raise
+        except Exception as error:
+            raise V2DHold("TARGETED_ASR_CHECKPOINT_DIRECTORY_UNAVAILABLE") from error
+
+    def load_window_checkpoints(asr_result, plan):
+        context_dir, baseline_sha = checkpoint_context_directory(
+            asr_result, plan, create=False,
+        )
+        if context_dir is None:
+            return {}, None, baseline_sha
+        cached = {}
+        for window in plan.windows:
+            window_name = hashlib.sha256(
+                window.window_id.encode("ascii")
+            ).hexdigest() + ".json"
+            checkpoint_path = context_dir / window_name
+            if not (checkpoint_path.exists() or checkpoint_path.is_symlink()):
+                continue
+            try:
+                checkpoint = read_targeted_second_evidence_window_checkpoint(
+                    checkpoint_path,
+                )
+            except Exception as error:
+                raise V2DHold("TARGETED_ASR_CHECKPOINT_INVALID") from error
+            if (
+                checkpoint.source_snapshot != plan.source_snapshot
+                or checkpoint.baseline_asr_artifact_sha256 != baseline_sha
+                or checkpoint.runtime_identity != runtime_identity
+                or checkpoint.engine_version != engine_version
+                or checkpoint.policy_version
+                != STAGE11_TARGETED_SECOND_EVIDENCE_WINDOW_POLICY_V1.version
+                or checkpoint.binding_sha256 != plan.binding_sha256
+                or checkpoint.window != window
+            ):
+                raise V2DHold("TARGETED_ASR_CHECKPOINT_BINDING_MISMATCH")
+            cached[window.window_id] = checkpoint.result
+        return cached, context_dir, baseline_sha
+
+    def pending_window_count(asr_result, plan):
+        if (
+            type(asr_result) is not ASRResult
+            or type(plan) is not TargetedSecondEvidencePlan
+            or asr_result.source_snapshot != plan.source_snapshot
+        ):
+            raise V2DHold("TARGETED_ASR_BASELINE_IDENTITY_MISMATCH")
+        cached, context_dir, baseline_sha = load_window_checkpoints(
+            asr_result, plan,
+        )
+        prepared_checkpoints[checkpoint_plan_key(asr_result, plan)] = (
+            cached, context_dir, baseline_sha,
+        )
+        return len(plan.windows) - len(cached)
+
+    def current_source(source_snapshot):
         from teddy_discovery_stage11_live_adapters import _snapshot
         try:
-            video, current = _snapshot(holding_resolver(source_snapshot.dvd_id), source_snapshot.dvd_id)
+            video, current = _snapshot(
+                holding_resolver(source_snapshot.dvd_id), source_snapshot.dvd_id,
+            )
         except Exception as error:
             raise V2DHold("TARGETED_ASR_CURRENT_SOURCE_UNAVAILABLE") from error
         if current != source_snapshot:
             raise V2DHold("TARGETED_ASR_CURRENT_SOURCE_CHANGED")
+        return video, current
+
+    def execute_for_snapshot(source_snapshot, operation, *, window_count: int):
+        video, current = current_source(source_snapshot)
         budget = _ACTIVE_V2D_BUDGET.get()
         request_timeout = getattr(targeted_transport, "request_timeout_seconds", None)
         if (type(window_count) is not int or window_count < 1
@@ -1689,10 +1870,16 @@ def build_v2d_targeted_asr_adapter(*, holding_resolver, source_provider, targete
                 or request_timeout <= 0 or request_timeout > 900):
             raise V2DHold("TARGETED_ASR_EXISTING_TIMEOUT_BOUND_UNAVAILABLE")
         reserve = window_count * float(request_timeout)
+        post_reserve = 0
+        if budget is not None and post_targeted_asr_reserve_seconds_provider is not None:
+            post_reserve = post_targeted_asr_reserve_seconds_provider()
+            if type(post_reserve) is not int or post_reserve < 0:
+                raise V2DHold("TARGETED_ASR_POST_RESERVE_INVALID")
+        total_reserve = reserve + post_reserve
         copy_timeout = None
         if budget is not None:
-            budget.require_time(reserve, reason="WALL_TIME_LIMIT_BEFORE_TARGETED_ASR")
-            copy_timeout = budget.remaining() - reserve
+            budget.require_time(total_reserve, reason="WALL_TIME_LIMIT_BEFORE_TARGETED_ASR")
+            copy_timeout = budget.remaining() - total_reserve
             if copy_timeout <= 0:
                 raise V2DLimitStop("WALL_TIME_LIMIT_BEFORE_SOURCE_COPY")
         try:
@@ -1701,7 +1888,7 @@ def build_v2d_targeted_asr_adapter(*, holding_resolver, source_provider, targete
                 if not isinstance(local_source, ASRLocalMediaSource) or local_source.source_snapshot != current:
                     raise V2DHold("TARGETED_ASR_LOCAL_SOURCE_CHANGED")
                 if budget is not None:
-                    budget.require_time(reserve, reason="WALL_TIME_LIMIT_AFTER_SOURCE_COPY")
+                    budget.require_time(total_reserve, reason="WALL_TIME_LIMIT_AFTER_SOURCE_COPY")
                 session_factory = getattr(targeted_transport, "session", None)
                 session = session_factory() if callable(session_factory) else nullcontext(targeted_transport)
                 with session as active_transport:
@@ -1709,7 +1896,7 @@ def build_v2d_targeted_asr_adapter(*, holding_resolver, source_provider, targete
                             or getattr(active_transport, "engine_version", None) != engine_version):
                         raise V2DHold("TARGETED_ASR_RUNTIME_CHANGED")
                     if budget is not None:
-                        budget.require_time(reserve, reason="WALL_TIME_LIMIT_BEFORE_TARGETED_ASR")
+                        budget.require_time(total_reserve, reason="WALL_TIME_LIMIT_BEFORE_TARGETED_ASR")
                         active_transport = _BudgetedTargetedTransport(
                             active_transport, budget, request_timeout_seconds=request_timeout,
                         )
@@ -1733,19 +1920,71 @@ def build_v2d_targeted_asr_adapter(*, holding_resolver, source_provider, targete
                 cause = cause.__cause__
             if budget is not None and budget.remaining() <= 0:
                 raise V2DLimitStop("WALL_TIME_LIMIT_DURING_TARGETED_ASR") from error
-            raise V2DHold("TARGETED_ASR_EXECUTION_OR_CLEANUP_FAILED") from error
+            raise V2DHold("TARGETED_ASR_EXECUTION_OR_CLEANUP_FAILED_" + _safe_targeted_asr_failure_suffix(error)) from error
 
     def targeted(asr_result: ASRResult, plan: TargetedSecondEvidencePlan):
         if type(asr_result) is not ASRResult or asr_result.source_snapshot != plan.source_snapshot:
             raise V2DHold("TARGETED_ASR_BASELINE_IDENTITY_MISMATCH")
+        prepared = prepared_checkpoints.pop(
+            checkpoint_plan_key(asr_result, plan), None,
+        )
+        if prepared is None:
+            cached, context_dir, baseline_sha = load_window_checkpoints(
+                asr_result, plan,
+            )
+        else:
+            cached, context_dir, baseline_sha = prepared
+        pending = len(plan.windows) - len(cached)
+        if pending == 0:
+            current_source(plan.source_snapshot)
+            results = tuple(cached[window.window_id] for window in plan.windows)
+            bindings = bind_targeted_second_evidence(plan, results)
+            return TargetedSecondEvidenceExecution(
+                plan=plan,
+                policy_version=STAGE11_TARGETED_SECOND_EVIDENCE_WINDOW_POLICY_V1.version,
+                bindings=tuple(bindings),
+            )
+
+        def save_checkpoint(window, result):
+            if checkpoint_root is None:
+                return
+            save_dir, current_baseline_sha = checkpoint_context_directory(
+                asr_result, plan, create=True,
+            )
+            if save_dir is None or current_baseline_sha != baseline_sha:
+                raise V2DHold("TARGETED_ASR_CHECKPOINT_CONTEXT_CHANGED")
+            checkpoint = TargetedSecondEvidenceWindowCheckpoint(
+                source_snapshot=plan.source_snapshot,
+                baseline_asr_artifact_sha256=baseline_sha,
+                runtime_identity=runtime_identity,
+                engine_version=engine_version,
+                policy_version=STAGE11_TARGETED_SECOND_EVIDENCE_WINDOW_POLICY_V1.version,
+                binding_sha256=plan.binding_sha256,
+                window=window,
+                result=result,
+            )
+            window_name = hashlib.sha256(
+                window.window_id.encode("ascii")
+            ).hexdigest() + ".json"
+            try:
+                write_targeted_second_evidence_window_checkpoint(
+                    save_dir / window_name, checkpoint,
+                )
+            except Exception as error:
+                raise V2DHold("TARGETED_ASR_CHECKPOINT_PERSISTENCE_FAILED") from error
+
         return execute_for_snapshot(
             asr_result.source_snapshot,
             lambda _source, active, provider, _audio_iterator: _execute_targeted_plan(
                 plan, asr_result=asr_result, targeted_transport=active,
-                audio_window_provider=provider,
+                audio_window_provider=provider, cached_results=cached,
+                checkpoint_writer=save_checkpoint if checkpoint_root is not None else None,
             ),
-            window_count=len(plan.windows),
+            window_count=pending,
         )
+
+    targeted.pending_window_count = pending_window_count
+    targeted.configure_checkpoint_directory = configure_checkpoint_directory
 
     def targeted_external_ja(request):
         if type(request) is not _V2DExternalTargetedRequest:
@@ -1900,9 +2139,6 @@ def _validate_targeted_v2d_artifact(artifact: TargetedSecondEvidenceArtifact, *,
         raise V2DHold("TARGETED_ASR_ARTIFACT_SOURCE_OR_PLAN_MISMATCH") from error
     if set(projection) != {source.cue_id for source in request.plan.sources}:
         raise V2DHold("TARGETED_ASR_PROJECTION_COVERAGE_MISMATCH")
-    if any(item.status != TARGETED_SECOND_EVIDENCE_STATUS_PRESENT_UNRESOLVED
-           for item in projection.values()):
-        raise V2DHold("TARGETED_ASR_EVIDENCE_EMPTY_OR_NOISY")
     return projection
 
 
@@ -2003,17 +2239,30 @@ def _load_or_run_targeted_evidence(request: _V2DTargetedRequest, *, master: V2DM
             raise V2DHold("TARGETED_ASR_ARTIFACT_SOURCE_LINK_MISSING")
         result = result_by_window[binding.window.window_id]
         projection[binding.source_id].__post_init__()
+        usable_segments = result.usable_segments
+        quarantined_segments = result.quarantined_segments
         source_window_evidence.append((binding.source_id, binding.window.window_id,
-                                       tuple(segment.text for segment in result.segments)))
+                                       tuple(segment.text for segment in usable_segments)))
         for group_id in group_ids:
             per_window = group_payloads.setdefault(group_id, {})
             payload = per_window.setdefault(binding.window.window_id, {
                 "window_id": binding.window.window_id,
                 "window_start_ms": binding.window.start_ms,
                 "window_end_ms": binding.window.end_ms,
+                "status": result.status,
                 "baseline_source_ids": [],
+                "segment_count": len(usable_segments),
+                "quarantined_segment_count": len(quarantined_segments),
                 "segments": [{"start_ms": segment.start_ms, "end_ms": segment.end_ms,
-                              "text": segment.text} for segment in result.segments],
+                              "text": segment.text} for segment in usable_segments],
+                "quarantined_segments": [
+                    {
+                        "start_ms": segment.start_ms,
+                        "end_ms": segment.end_ms,
+                        "reason": "RUNAWAY_REPETITION",
+                    }
+                    for segment in quarantined_segments
+                ],
             })
             payload["baseline_source_ids"].append(binding.source_id)
     if (not group_payloads
@@ -2061,8 +2310,6 @@ def _validate_external_targeted_artifact(artifact: TargetedASRArtifact, *,
         observed_ids.update(actual.external_cue_ids)
     if observed_ids != expected_ids:
         raise V2DHold("TARGETED_ASR_EXTERNAL_SOURCE_COVERAGE_MISMATCH")
-    if not any(window.segments for window in artifact.windows):
-        raise V2DHold("TARGETED_ASR_EXTERNAL_EVIDENCE_EMPTY")
     return artifact
 
 
@@ -2139,7 +2386,15 @@ def _load_or_run_external_targeted_evidence(
     for window_index, result in enumerate(artifact.windows, start=1):
         window_id = f"external-ja-window-{window_index:06d}"
         segments = []
+        quarantined_segments = []
         for segment_index, segment in enumerate(result.segments, start=1):
+            if has_runaway_repetition(segment.text):
+                quarantined_segments.append({
+                    "start_ms": segment.start_ms,
+                    "end_ms": segment.end_ms,
+                    "reason": "RUNAWAY_REPETITION",
+                })
+                continue
             candidate_id = _sha(_wire([
                 request.context_sha256, artifact_sha, window_id, segment_index,
                 segment.start_ms, segment.end_ms, _sha(segment.text.encode("utf-8")),
@@ -2150,20 +2405,29 @@ def _load_or_run_external_targeted_evidence(
                 "end_ms": segment.end_ms,
                 "text": segment.text,
             })
+        status = (
+            "NOISY_UNRESOLVED" if quarantined_segments
+            else "PRESENT_UNRESOLVED" if segments
+            else "EMPTY_UNRESOLVED"
+        )
         for source_id in result.external_cue_ids:
             cue_ids, group_ids = link_by_source.get(source_id, ((), ()))
             if not group_ids:
                 raise V2DHold("TARGETED_ASR_EXTERNAL_SOURCE_LINK_MISSING")
             source_window_evidence.append((source_id, window_id,
-                                          tuple(segment.text for segment in result.segments)))
+                                          tuple(segment["text"] for segment in segments)))
             for group_id in group_ids:
                 per_window = group_payloads.setdefault(group_id, {})
                 payload = per_window.setdefault(window_id, {
                     "window_id": window_id,
                     "window_start_ms": result.window_start_ms,
                     "window_end_ms": result.window_end_ms,
+                    "status": status,
                     "external_ja_source_ids": [],
+                    "segment_count": len(segments),
+                    "quarantined_segment_count": len(quarantined_segments),
                     "segments": segments,
+                    "quarantined_segments": quarantined_segments,
                 })
                 payload["external_ja_source_ids"].append(source_id)
     if not group_payloads or {item[0] for item in source_window_evidence} != {
@@ -2212,11 +2476,15 @@ def _combine_targeted_evidence(items: tuple[_V2DTargetedEvidence, ...]) -> _V2DT
     )
 
 
+def _has_usable_targeted_segments(evidence: _V2DTargetedEvidence) -> bool:
+    return any(texts for _, _, texts in evidence.source_window_evidence)
+
+
 def _readjudicate_targeted_groups(plan: UtteranceReviewPlan,
                                   original: V2DAdjudication,
                                   evidence: _V2DTargetedEvidence, *,
                                   invoke: Callable,
-                                  hermes_settings: HermesExecutionSettings,
+                                  codex_settings: CodexExecutionSettings,
                                   staging_root: str | Path,
                                   claim_token: int,
                                   reuse_only: bool,
@@ -2225,7 +2493,8 @@ def _readjudicate_targeted_groups(plan: UtteranceReviewPlan,
                                   supplemental_groups: tuple[UtteranceReviewGroup, ...] = (),
                                   allow_limited_json_recovery: bool = False,
                                   recovery_log: list[dict[str, object]] | None = None,
-                                  use_short_id_mapping_for_uncached: bool = False) -> V2DAdjudication:
+                                  use_short_id_mapping_for_uncached: bool = False,
+                                  prompt_limit_bytes: int | None = None) -> V2DAdjudication:
     """Revisit only affected groups; ASR output stays supporting evidence."""
     evidence_by_group = dict(evidence.group_payloads)
     original_by_group = {item.group_id: item for item in original.groups}
@@ -2261,12 +2530,13 @@ def _readjudicate_targeted_groups(plan: UtteranceReviewPlan,
         revised, receipts = _adjudicate_group_batches(
             tuple(payloads), expected_groups=expected_groups,
             source_fingerprint=effective_fp, invoke=invoke,
-            hermes_settings=hermes_settings, task=task,
+            codex_settings=codex_settings, task=task,
             label="ja-master-targeted-readjudication-batch", reuse_only=reuse_only,
             instruction=SEMANTIC_TARGETED_READJUDICATION_BATCH_INSTRUCTION,
             allow_limited_json_recovery=allow_limited_json_recovery,
             recovery_log=recovery_log,
             use_short_id_mapping_for_uncached=use_short_id_mapping_for_uncached,
+            prompt_limit_bytes=prompt_limit_bytes,
         )
         revised_by_group = {item.group_id: item for item in revised}
         resolved_groups = tuple(revised_by_group.get(group.group_id, original_by_group[group.group_id])
@@ -2283,6 +2553,8 @@ def _readjudicate_targeted_groups(plan: UtteranceReviewPlan,
                 SEMANTIC_ADJUDICATION_INSTRUCTION
                 + "\nSupplemental targeted ASR is source-bound corroboration only. "
                   "It may clarify existing source members; do not invent source IDs, indexes, times, or outputs without an existing source span."
+                + "\nTargeted segments contain usable text only. Quarantine metadata records the count, timing, and RUNAWAY_REPETITION reason without the withheld text."
+                + " A NOISY_UNRESOLVED window may still contain usable segments. Missing quarantined text is not evidence of silence and never justifies reconstructing it, rejecting baseline dialogue, or omitting a cue; preserve UNCERTAIN when evidence is insufficient."
                 + "\nSOURCE_BOUND_GROUP=" + _wire(group_payload).decode("utf-8")
             ).encode("utf-8")
             if len(prompt) > V2D_MAX_PROMPT_BYTES:
@@ -2298,7 +2570,7 @@ def _readjudicate_targeted_groups(plan: UtteranceReviewPlan,
                 return parsed
             adjudicated = invoke(
                 prompt, group_dir, "ja-master-targeted-readjudication", validator,
-                hermes_settings=hermes_settings, reuse_only=reuse_only,
+                codex_settings=codex_settings, reuse_only=reuse_only,
             )
             if type(adjudicated) is not GroupAdjudication:
                 raise V2DHold("TARGETED_ASR_READJUDICATION_RESULT_INVALID")
@@ -2336,7 +2608,45 @@ def _targeted_translation_evidence(master: V2DMaster,
     return projected
 
 
-def _stage_bound_native_invoke(invoke: Callable, current_settings: HermesExecutionSettings):
+def _project_targeted_review_evidence(master, items, target_ids):
+    """Bind timing-free evidence to requested cues that own the audio source."""
+    from teddy_discovery_targeted_second_evidence_projection import (
+        TargetedSecondEvidenceReviewProjection,
+    )
+
+    windows_by_source = {}
+    for item in items:
+        for _, payload in item.group_payloads:
+            for window in payload["windows"]:
+                key = (item.linkage_sha256, window["window_id"])
+                source_ids = window.get("baseline_source_ids", ()) or window.get(
+                    "external_ja_source_ids", (),
+                )
+                for source_id in source_ids:
+                    windows_by_source.setdefault(source_id, {})[key] = window
+
+    projection = {}
+    for cue in master.cues:
+        if cue.cue_id not in target_ids:
+            continue
+        windows = {}
+        for ref in cue.source_references:
+            windows.update(windows_by_source.get(ref.source_id, {}))
+        if not windows:
+            continue
+        keys = tuple(sorted(windows))
+        texts = tuple(segment["text"] for key in keys for segment in windows[key]["segments"])
+        quarantined = sum(windows[key]["quarantined_segment_count"] for key in keys)
+        status = ("NOISY_UNRESOLVED" if quarantined else
+                  "PRESENT_UNRESOLVED" if texts else "EMPTY_UNRESOLVED")
+        projection[cue.cue_id] = TargetedSecondEvidenceReviewProjection(
+            status=status, text_evidence=texts, segment_count=len(texts),
+            quarantined_segment_count=quarantined, provenance_digest=_sha(_wire(keys)),
+        )
+    return projection
+
+
+def _stage_bound_native_invoke(invoke: Callable, current_settings: CodexExecutionSettings):
     """Reuse stored NativeNormalFirstPass settings per exact prompt stage.
 
     Existing receipts remain authoritative for completed/in-progress Native
@@ -2346,8 +2656,8 @@ def _stage_bound_native_invoke(invoke: Callable, current_settings: HermesExecuti
     code, tool count and output. No receipt or retry format is added here.
     """
     owner = getattr(invoke, "__self__", None)
-    if type(current_settings) is not HermesExecutionSettings:
-        raise V2DError("resolved Hermes settings are required for stage invocation")
+    if type(current_settings) is not CodexExecutionSettings:
+        raise V2DError("resolved Codex settings are required for stage invocation")
     if owner is None or type(getattr(owner, "_verified_attempts", None)) is not list:
         return invoke, owner
     from teddy_discovery_stage11_normal_mode import (
@@ -2357,9 +2667,9 @@ def _stage_bound_native_invoke(invoke: Callable, current_settings: HermesExecuti
     )
     from teddy_discovery_stage11_controller import _read_private_file
 
-    def stage_invoke(prompt, directory, label, validator, *, hermes_settings,
+    def stage_invoke(prompt, directory, label, validator, *, codex_settings,
                      reuse_only=False):
-        if type(hermes_settings) is not HermesExecutionSettings or hermes_settings != current_settings:
+        if type(codex_settings) is not CodexExecutionSettings or codex_settings != current_settings:
             raise V2DError("V2-D stage settings differ from the pinned pipeline profile")
         saved_settings = None
         for attempt in range(1, MAX_VALIDATION_ATTEMPTS + 1):
@@ -2374,7 +2684,7 @@ def _stage_bound_native_invoke(invoke: Callable, current_settings: HermesExecuti
                 prompt_raw = _read_private_file(
                     prefix.with_suffix(".prompt.txt"), max_bytes=MAX_NATIVE_PROMPT_BYTES,
                 )
-                evidence = receipt["hermes_execution_settings"]
+                evidence = receipt["codex_execution_settings"]
                 stored = _settings_object_from_evidence(evidence)
             except Exception as error:
                 # While reusing an existing canonical translation part, keep a
@@ -2386,58 +2696,49 @@ def _stage_bound_native_invoke(invoke: Callable, current_settings: HermesExecuti
             if prompt_raw != prompt or stored.evidence() != evidence:
                 raise V2DHold("NATIVE_STAGE_RECEIPT_INPUT_OR_SETTINGS_MISMATCH")
             if saved_settings is not None and stored != saved_settings:
-                raise V2DHold("NATIVE_STAGE_ATTEMPTS_MIX_HERMES_PROFILES")
+                raise V2DHold("NATIVE_STAGE_ATTEMPTS_MIX_CODEX_PROFILES")
             saved_settings = stored
         selected_settings = current_settings if saved_settings is None else saved_settings
         before = len(owner._verified_attempts)
         try:
             return invoke(
                 prompt, directory, label, validator,
-                hermes_settings=selected_settings,
+                codex_settings=selected_settings,
                 reuse_only=reuse_only,
             )
         finally:
             for item in owner._verified_attempts[before:]:
                 if item.get("label") == label:
-                    item["hermes_execution_settings"] = selected_settings.evidence()
+                    item["codex_execution_settings"] = selected_settings.evidence()
 
     stage_invoke._v2d_native_owner = owner
     return stage_invoke, owner
 
 
 def _budgeted_invoke(invoke: Callable, budget: _V2DRunBudget, owner):
-    """Gate each actual Native transport attempt; count fake offline calls too."""
-    def call(prompt, directory, label, validator, *, hermes_settings, reuse_only=False):
+    """Charge each actual Codex CLI attempt against the title budget."""
+    def call(prompt, directory, label, validator, *, codex_settings,
+             reuse_only=False):
         budget.require_time(reason="WALL_TIME_LIMIT_BEFORE_STAGE")
+        if type(codex_settings) is not CodexExecutionSettings:
+            raise V2DHold("CODEX_SETTINGS_UNAVAILABLE")
         if owner is None:
             if not reuse_only:
-                budget.reserve_hermes(0)
-            result = invoke(prompt, directory, label, validator,
-                            hermes_settings=hermes_settings, reuse_only=reuse_only)
+                budget.reserve_codex(codex_settings.timeout_seconds)
+            result = invoke(
+                prompt, directory, label, validator,
+                codex_settings=codex_settings, reuse_only=reuse_only,
+            )
         else:
-            bridge = getattr(owner, "bridge", None)
-            original = getattr(bridge, "_python", None)
-            if not callable(original):
-                raise V2DHold("NATIVE_HERMES_TRANSPORT_BOUND_UNAVAILABLE")
-
-            def bounded_python(*args, **kwargs):
-                timeout = kwargs.get("timeout")
-                if type(timeout) not in (int, float) or not math.isfinite(float(timeout)) or timeout <= 0:
-                    raise V2DHold("NATIVE_HERMES_TIMEOUT_BOUND_UNAVAILABLE")
-                budget.reserve_hermes(timeout)
-                return original(*args, **kwargs)
-
-            # The legacy Normal Mode path remains unchanged. Only the
-            # budgeted V2-D native call uses the parent-loss remote guard.
-            prior_guard = getattr(owner, "_v2d_remote_guard", False)
-            owner._v2d_remote_guard = True
-            bridge._python = bounded_python
+            prior = getattr(owner, "_codex_attempt_reserver", None)
+            owner._codex_attempt_reserver = budget.reserve_codex
             try:
-                result = invoke(prompt, directory, label, validator,
-                                hermes_settings=hermes_settings, reuse_only=reuse_only)
+                result = invoke(
+                    prompt, directory, label, validator,
+                    codex_settings=codex_settings, reuse_only=reuse_only,
+                )
             finally:
-                bridge._python = original
-                owner._v2d_remote_guard = prior_guard
+                owner._codex_attempt_reserver = prior
         budget.require_time(reason="WALL_TIME_LIMIT_AFTER_STAGE")
         return result
 
@@ -2685,6 +2986,8 @@ SEMANTIC_BATCH_ADJUDICATION_INSTRUCTION = """Interpret each source-bound utteran
 SEMANTIC_TARGETED_READJUDICATION_BATCH_INSTRUCTION = (
     SEMANTIC_BATCH_ADJUDICATION_INSTRUCTION
     + " This is a second-pass re-adjudication where targeted_second_evidence provides supporting time-bound ASR hypotheses already collected for this group; treat targeted_second_evidence as an ASR hypothesis, not absolute ground truth."
+    + " Targeted window segments contain only usable text. quarantined_segment_count and quarantined_segments identify text withheld by the deterministic RUNAWAY_REPETITION rule; quarantined text is never supplied."
+    + " A NOISY_UNRESOLVED window may still contain usable segments. Missing quarantined text is not evidence of silence and never justifies reconstructing that text, rejecting baseline dialogue, or omitting a cue. Use the remaining evidence and preserve UNCERTAIN when it is insufficient."
     + " Actively consider targeted_second_evidence together with baseline ASR and external JA: preserve sufficiently supported dialogue and refine wording in outputs[].japanese_text on ACCEPTED time-bearing source spans when corroborated by evidence, without inventing speech, timing, or unsupported portions of another interval."
     + " Judge source acceptance and candidate relations independently from evidence; do not automatically mark a candidate relation REJECTED merely because a source is REJECTED, as an inaccurate source can still refer to the same spoken utterance."
     + " Do not drop existing dialogue merely because it was not detected in targeted_second_evidence, do not mechanically ACCEPT from agreement, and do not force resolution; when evidence still materially conflicts or is insufficient, honestly preserve UNCERTAIN."
@@ -2719,7 +3022,13 @@ def _pack_group_batches(
     payloads: tuple[tuple[str, dict[str, object]], ...],
     *,
     instruction: str = SEMANTIC_BATCH_ADJUDICATION_INSTRUCTION,
+    prompt_limit_bytes: int | None = None,
 ):
+    if prompt_limit_bytes is None:
+        prompt_limit_bytes = V2D_DEFAULT_GROUP_BATCH_PROMPT_BYTES
+    if (type(prompt_limit_bytes) is not int
+            or not 1 <= prompt_limit_bytes <= V2D_MAX_PROMPT_BYTES):
+        raise V2DError("group batch prompt limit is invalid")
     if not payloads or len({group_id for group_id, _ in payloads}) != len(payloads):
         raise V2DError("group batch input is empty or duplicated")
     batches = []
@@ -2727,14 +3036,14 @@ def _pack_group_batches(
     for item in payloads:
         trial = tuple((*pending, item))
         material = _make_batch_material(source_fingerprint, trial, instruction=instruction)
-        if len(material[2]) <= V2D_MAX_PROMPT_BYTES:
+        if len(material[2]) <= prompt_limit_bytes:
             pending.append(item)
             continue
         if not pending:
             raise V2DHold("ONE_UTTERANCE_GROUP_EXCEEDS_EXISTING_PROMPT_LIMIT")
         batches.append(tuple(pending))
         pending = [item]
-        if len(_make_batch_material(source_fingerprint, tuple(pending), instruction=instruction)[2]) > V2D_MAX_PROMPT_BYTES:
+        if len(_make_batch_material(source_fingerprint, tuple(pending), instruction=instruction)[2]) > prompt_limit_bytes:
             raise V2DHold("ONE_UTTERANCE_GROUP_EXCEEDS_EXISTING_PROMPT_LIMIT")
     if pending:
         batches.append(tuple(pending))
@@ -2881,17 +3190,34 @@ def _restore_short_id_batch_response(
     }
 
 
+def _codex_cli_failure_code(error: BaseException) -> str | None:
+    """Find the pinned CLI error through Stage11 wrapper exceptions."""
+    current: BaseException | None = error
+    seen: set[int] = set()
+    while isinstance(current, BaseException) and id(current) not in seen:
+        seen.add(id(current))
+        code = getattr(current, "code", None)
+        if type(code) is str:
+            return code
+        current = current.__cause__ or current.__context__
+    return None
+
+
 def _adjudicate_group_batches(
     payloads: tuple[tuple[str, dict[str, object]], ...], *,
     expected_groups: dict[str, object], source_fingerprint: str,
-    invoke: Callable, hermes_settings: HermesExecutionSettings,
+    invoke: Callable, codex_settings: CodexExecutionSettings,
     task: Path, label: str, reuse_only: bool,
     instruction: str = SEMANTIC_BATCH_ADJUDICATION_INSTRUCTION,
     allow_limited_json_recovery: bool = False,
     recovery_log: list[dict[str, object]] | None = None,
     use_short_id_mapping_for_uncached: bool = False,
+    prompt_limit_bytes: int | None = None,
 ) -> tuple[tuple[GroupAdjudication, ...], tuple[V2DBatchEvidence, ...]]:
-    batches = _pack_group_batches(source_fingerprint, payloads, instruction=instruction)
+    batches = _pack_group_batches(
+        source_fingerprint, payloads, instruction=instruction,
+        prompt_limit_bytes=prompt_limit_bytes,
+    )
     resolved_by_id = {}
     receipts = []
     owner = getattr(invoke, "_v2d_native_owner", getattr(invoke, "__self__", None))
@@ -3003,11 +3329,102 @@ def _adjudicate_group_batches(
 
             active_validator = validate_short_batch
 
+        split_paths = {
+            "CODEX_TIMEOUT": batch_dir / f"{label}-timeout-split.json",
+            "CODEX_OUTPUT_INVALID": batch_dir / f"{label}-output-invalid-split.json",
+        }
+        split_index = len(batch) // 2
+
+        def split_material(reason_code):
+            if len(batch) <= 1:
+                return None
+            return _wire({
+                "schema_version": 1,
+                "reason_code": reason_code,
+                "batch_id": batch_id,
+                "source_fingerprint": source_fingerprint,
+                "input_sha256": _sha(active_input_raw),
+                "prompt_sha256": _sha(active_prompt),
+                "prompt_bytes": len(active_prompt),
+                "group_count": len(batch),
+                "split_index": split_index,
+            })
+
+        def apply_failure_split(reason_code, split_raw):
+            if split_raw is None or not 0 < split_index < len(batch):
+                suffix = "OUTPUT_INVALID" if reason_code == "CODEX_OUTPUT_INVALID" else "TIMEOUT"
+                raise V2DHold(f"GROUP_BATCH_{suffix}_ATOMIC_LIMIT")
+            merged = {}
+            child_evidence = []
+            for child_payloads in (batch[:split_index], batch[split_index:]):
+                child_results, child_receipts = _adjudicate_group_batches(
+                    child_payloads,
+                    expected_groups=expected_groups,
+                    source_fingerprint=source_fingerprint,
+                    invoke=invoke,
+                    codex_settings=codex_settings,
+                    task=task,
+                    label=label,
+                    reuse_only=reuse_only,
+                    instruction=instruction,
+                    allow_limited_json_recovery=allow_limited_json_recovery,
+                    recovery_log=recovery_log,
+                    use_short_id_mapping_for_uncached=use_short_id_mapping_for_uncached,
+                    prompt_limit_bytes=prompt_limit_bytes,
+                )
+                for child_result in child_results:
+                    if child_result.group_id in merged:
+                        raise V2DError("adaptive-split group was adjudicated more than once")
+                    merged[child_result.group_id] = child_result
+                child_evidence.extend(child_receipts)
+            if tuple(merged) != expected_ids:
+                raise V2DError("adaptive-split group coverage/order differs")
+            return tuple(merged[group_id] for group_id in expected_ids), tuple(child_evidence)
+
+        existing_splits = [
+            (reason_code, path)
+            for reason_code, path in split_paths.items()
+            if path.exists() or path.is_symlink()
+        ]
+        if len(existing_splits) > 1:
+            raise V2DHold("GROUP_BATCH_FAILURE_SPLIT_CONFLICT")
+        if existing_splits:
+            reason_code, split_path = existing_splits[0]
+            split_raw = split_material(reason_code)
+            if split_raw is None or _read_private_owned(split_path, max_bytes=8192) != split_raw:
+                suffix = "OUTPUT_INVALID" if reason_code == "CODEX_OUTPUT_INVALID" else "TIMEOUT"
+                raise V2DHold(f"GROUP_BATCH_{suffix}_SPLIT_DETACHED")
+            split_resolved, split_receipts = apply_failure_split(reason_code, split_raw)
+            for split_item in split_resolved:
+                if split_item.group_id in resolved_by_id:
+                    raise V2DError("group was adjudicated in more than one batch")
+                resolved_by_id[split_item.group_id] = split_item
+            receipts.extend(split_receipts)
+            continue
+
         before = len(getattr(owner, "_verified_attempts", ()))
-        resolved = invoke(
-            active_prompt, batch_dir, label, active_validator,
-            hermes_settings=hermes_settings, reuse_only=reuse_only,
-        )
+        try:
+            resolved = invoke(
+                active_prompt, batch_dir, label, active_validator,
+                codex_settings=codex_settings, reuse_only=reuse_only,
+            )
+        except Exception as error:
+            reason_code = _codex_cli_failure_code(error)
+            if reason_code not in split_paths or reuse_only:
+                raise
+            split_raw = split_material(reason_code)
+            if split_raw is None:
+                if reason_code == "CODEX_OUTPUT_INVALID":
+                    raise V2DHold("GROUP_BATCH_OUTPUT_INVALID_ATOMIC_LIMIT") from error
+                raise
+            _write_exclusive(split_paths[reason_code], split_raw)
+            split_resolved, split_receipts = apply_failure_split(reason_code, split_raw)
+            for split_item in split_resolved:
+                if split_item.group_id in resolved_by_id:
+                    raise V2DError("group was adjudicated in more than one batch")
+                resolved_by_id[split_item.group_id] = split_item
+            receipts.extend(split_receipts)
+            continue
         if type(resolved) is not tuple or tuple(item.group_id for item in resolved) != expected_ids:
             raise V2DError("group batch executor returned invalid coverage")
         receipts_after = tuple(getattr(owner, "_verified_attempts", ()))
@@ -3033,18 +3450,20 @@ def adjudicate_ja_master(
     plan: UtteranceReviewPlan,
     *,
     invoke: Callable,
-    hermes_settings: HermesExecutionSettings,
+    codex_settings: CodexExecutionSettings,
     staging_root: str | Path,
     claim_token: int,
     reuse_only: bool = False,
     batch_groups: bool | None = None,
     exclude_group_ids: tuple[str, ...] = (),
     supplemental_groups: tuple[UtteranceReviewGroup, ...] = (),
+    use_short_id_mapping_for_uncached: bool = False,
+    prompt_limit_bytes: int | None = None,
 ) -> V2DAdjudication:
     """Run source-bound adjudication, batching Native-backed title requests."""
     plan = validate_utterance_review_plan(plan)
-    if type(hermes_settings) is not HermesExecutionSettings:
-        raise V2DError("resolved Hermes profile settings are required")
+    if type(codex_settings) is not CodexExecutionSettings:
+        raise V2DError("resolved Codex profile settings are required")
     if type(claim_token) is not int or claim_token < 1:
         raise V2DError("claim token is invalid")
     root = _private_dir(staging_root)
@@ -3067,8 +3486,10 @@ def adjudicate_ja_master(
         groups, evidence = _adjudicate_group_batches(
             payloads, expected_groups={group.group_id: group for group in effective_groups},
             source_fingerprint=fingerprint, invoke=invoke,
-            hermes_settings=hermes_settings, task=task,
+            codex_settings=codex_settings, task=task,
             label="ja-master-adjudication-batch", reuse_only=reuse_only,
+            use_short_id_mapping_for_uncached=use_short_id_mapping_for_uncached,
+            prompt_limit_bytes=prompt_limit_bytes,
         )
         return validate_adjudication(
             plan, V2DAdjudication(fingerprint, groups, evidence),
@@ -3086,7 +3507,7 @@ def adjudicate_ja_master(
             _validate_group_source_spans(group, parsed)
             return parsed
         resolved = invoke(prompt, group_dir, "ja-master-adjudication", validator,
-                          hermes_settings=hermes_settings, reuse_only=reuse_only)
+                          codex_settings=codex_settings, reuse_only=reuse_only)
         if type(resolved) is not GroupAdjudication:
             raise V2DError("semantic executor did not return a validated group response")
         results.append(resolved)
@@ -3345,7 +3766,7 @@ def _build_translation_package(master: V2DMaster, claim_token: int,
         # The semantic master is the Japanese translation source regardless of
         # whether its accepted evidence began with external JA or ASR-only.
         supporting = " / ".join(asr_texts) if asr_texts else None
-        cues.append(HermesV2CueInput(
+        cues.append(CodexV2CueInput(
             cue_id=cue.cue_id,
             external_ja=primary,
             stt_ja=supporting,
@@ -3369,21 +3790,23 @@ def _build_translation_package(master: V2DMaster, claim_token: int,
     return bind_stateful_semantic_policy(bind_stateful_model_input_identity(package), semantic_policy)
 
 
-# Reuse-mode failures of the existing Native/Mozzi executors that positively
+# Reuse-mode failures of the existing Codex/Mozzi executors that positively
 # identify a missing, detached (mismatched) or damaged stored receipt. They are
 # raised in NativeNormalFirstPass.invoke/_invoke_mozzi before any transport.
+# The strings must match teddy_discovery_stage11_normal_mode exactly; the
+# Hermes-era wording no longer exists in this runtime.
 _PART_RECEIPT_ARTIFACT_MARKERS = (
-    "lacks an execution receipt",
+    "lacks a Codex receipt",
     "lacks a CT121 Mozzi execution receipt",
     "receipt is detached from its stored prompt",
     "receipt detached from prompt/output",
-    "receipt detached from execution diagnostics",
     "receipt detached from stderr diagnostics",
-    "receipt execution identity differs",
     "receipt attempt mismatch",
-    "native Hermes execution settings differ",
-    "native Hermes timeout environment differs",
-    "native execution provenance invalid",
+    "Codex execution receipt path is invalid",
+    "Codex execution receipt fields differ",
+    "Codex execution receipt identity differs",
+    "Codex CLI execution provenance is invalid",
+    "Codex CLI execution evidence differs",
 )
 
 
@@ -3422,21 +3845,125 @@ def _native_prompt(query: str, package: StatefulSubtitlePackage, *, part_ids=Non
     return payload
 
 
+def _translate_codex_shards(package, stage, invoke, settings, semantic_policy, reuse_only):
+    """Partition each canonical part into bounded requests and join in source order."""
+    model_input = serialize_stateful_model_input(package)
+    plan = build_stateful_part_plan(package, model_input, semantic_policy=semantic_policy)
+    source = {cue.cue_id: cue for cue in package.cues}
+
+    def translate(cue_ids, label):
+        shard = replace(package, cues=tuple(source[cue_id] for cue_id in cue_ids))
+        query = build_stateful_whole_title_query(shard)
+        try:
+            prompt = _native_prompt(query, shard)
+        except V2DError:
+            if len(cue_ids) == 1:
+                raise
+            middle = len(cue_ids) // 2
+            return translate(cue_ids[:middle], label + "-a") + translate(cue_ids[middle:], label + "-b")
+        split_paths = {
+            "CODEX_TIMEOUT": stage / f"{label}-timeout-split.json",
+            "CODEX_OUTPUT_INVALID": stage / f"{label}-output-invalid-split.json",
+        }
+        split_index = len(cue_ids) // 2
+
+        def split_material(reason_code):
+            if len(cue_ids) <= 1:
+                return None
+            return _wire({
+                "schema_version": 1,
+                "reason_code": reason_code,
+                "stage_session": stateful_session_id_for_package(package),
+                "label": label,
+                "prompt_sha256": _sha(prompt),
+                "cue_ids_sha256": _sha(_wire(list(cue_ids))),
+                "cue_count": len(cue_ids),
+                "split_index": split_index,
+            })
+
+        def apply_failure_split(reason_code, split_raw):
+            if split_raw is None or not 0 < split_index < len(cue_ids):
+                suffix = "OUTPUT_INVALID" if reason_code == "CODEX_OUTPUT_INVALID" else "TIMEOUT"
+                raise V2DHold(f"TRANSLATION_{suffix}_ATOMIC_LIMIT")
+            suffix = "output-invalid" if reason_code == "CODEX_OUTPUT_INVALID" else "timeout"
+            return (
+                translate(cue_ids[:split_index], f"{label}-{suffix}-a")
+                + translate(cue_ids[split_index:], f"{label}-{suffix}-b")
+            )
+
+        existing_splits = [
+            (reason_code, path)
+            for reason_code, path in split_paths.items()
+            if path.exists() or path.is_symlink()
+        ]
+        if len(existing_splits) > 1:
+            raise V2DHold("TRANSLATION_FAILURE_SPLIT_CONFLICT")
+        if existing_splits:
+            reason_code, split_path = existing_splits[0]
+            split_raw = split_material(reason_code)
+            if split_raw is None or _read_private_owned(split_path, max_bytes=8192) != split_raw:
+                suffix = "OUTPUT_INVALID" if reason_code == "CODEX_OUTPUT_INVALID" else "TIMEOUT"
+                raise V2DHold(f"TRANSLATION_{suffix}_SPLIT_DETACHED")
+            return apply_failure_split(reason_code, split_raw)
+        try:
+            result = invoke(
+                prompt, stage, label, lambda raw: parse_stateful_result(raw, shard),
+                codex_settings=settings, reuse_only=reuse_only,
+            )
+        except Exception as error:
+            reason_code = _codex_cli_failure_code(error)
+            if reason_code not in split_paths or reuse_only:
+                raise
+            split_raw = split_material(reason_code)
+            if split_raw is None:
+                if reason_code == "CODEX_OUTPUT_INVALID":
+                    raise V2DHold("TRANSLATION_OUTPUT_INVALID_ATOMIC_LIMIT") from error
+                raise
+            _write_exclusive(split_paths[reason_code], split_raw)
+            return apply_failure_split(reason_code, split_raw)
+        if any(not isinstance(cue, StatefulCueOutput) for cue in result.cues):
+            raise V2DError("translation omitted the existing audio-evidence decision field")
+        return result.cues
+
+    cues = []
+    for part in plan.parts:
+        for start in range(0, part.cue_count, 32):
+            label = f"part-{part.part_index:04d}-shard-{start // 32 + 1}"
+            cues.extend(translate(part.cue_ids[start:start + 32], label))
+    result = validate_stateful_result(
+        StatefulSubtitleResult(
+            schema_version=package.schema_version, dvd_id=package.dvd_id,
+            generation_key=package.generation_key, claim_token=package.claim_token,
+            session_id=stateful_session_id_for_package(package), cues=tuple(cues),
+        ),
+        package,
+    )
+    path = stage / "stage11-semantic-result.json"
+    raw = serialize_stateful_result(result)
+    if path.exists() or path.is_symlink():
+        if not reuse_only or path.is_symlink() or path.read_bytes() != raw:
+            raise V2DError("translation result collision")
+    else:
+        _atomic_private_write(path, raw)
+    return result
+
+
 def translate_ja_master(
     master: V2DMaster,
     *,
     invoke: Callable,
-    hermes_settings: HermesExecutionSettings,
+    codex_settings: CodexExecutionSettings,
     staging_root: str | Path,
     claim_token: int,
     semantic_policy=DEFAULT_STATEFUL_SEMANTIC_POLICY,
     reuse_only: bool = False,
     targeted_evidence_by_cue: dict[str, tuple[str, ...]] | None = None,
     targeted_evidence_sha256: str | None = None,
+    bounded_translation_requests: bool = False,
 ) -> tuple[StatefulSubtitlePackage, StatefulSubtitleResult]:
     """Use existing whole-title translation then fixed-64 part fallback."""
-    if type(hermes_settings) is not HermesExecutionSettings:
-        raise V2DError("resolved Hermes profile settings are required")
+    if type(codex_settings) is not CodexExecutionSettings:
+        raise V2DError("resolved Codex profile settings are required")
     package = _build_translation_package(
         master, claim_token, semantic_policy,
         targeted_evidence_by_cue=targeted_evidence_by_cue,
@@ -3445,6 +3972,10 @@ def translate_ja_master(
     root = _private_dir(staging_root)
     stage = _private_child(root, stateful_session_id_for_package(package), create=not reuse_only)
     result_path = stage / "stage11-semantic-result.json"
+    if bounded_translation_requests:
+        return package, _translate_codex_shards(
+            package, stage, invoke, codex_settings, semantic_policy, reuse_only,
+        )
     result = None
     fallback_path = stage / "whole-title-fallback.json"
     fallback_record = _wire({"policy": "EXISTING_FIXED_64", "source_sha256": master.source_fingerprint,
@@ -3469,7 +4000,7 @@ def translate_ja_master(
             try:
                 result = invoke(prompt, stage, "whole-title",
                                 lambda raw: parse_stateful_result(raw, package),
-                                hermes_settings=hermes_settings, reuse_only=reuse_only)
+                                codex_settings=codex_settings, reuse_only=reuse_only)
             except Stage11ControllerError:
                 if reuse_only and (not fallback_path.exists() or fallback_path.read_bytes() != fallback_record):
                     raise V2DError("whole-title resume lacks its fixed-part fallback record")
@@ -3485,8 +4016,8 @@ def translate_ja_master(
             raise V2DError("translation omitted the existing audio-evidence decision field")
         raw = serialize_stateful_result(result)
         if result_path.exists() or result_path.is_symlink():
-            # An exact match is idempotent: invoke has already validated raw
-            # against this package. Keep symlinks and differing bytes fail-closed.
+            # Reuse only the exact serialization already validated for this package.
+            # Symlinks and differing content remain collisions; no file is overwritten.
             if not result_path.is_symlink() and result_path.read_bytes() == raw:
                 reused = parse_stateful_result(raw, package)
                 if any(not isinstance(cue, StatefulCueOutput) for cue in reused.cues):
@@ -3534,7 +4065,7 @@ def translate_ja_master(
             reuse_token = _EXISTING_PART_RECEIPT_REUSE.set(True)
             try:
                 part = invoke(prompt, part_dir, "part-" + str(expected.part_index).zfill(4), validator,
-                              hermes_settings=hermes_settings, reuse_only=True)
+                              codex_settings=codex_settings, reuse_only=True)
             except Exception as error:
                 if not isinstance(error, V2DError) and _is_part_receipt_missing_or_invalid(error):
                     raise V2DHold("EXISTING_TRANSLATION_PART_RECEIPT_MISSING_OR_INVALID") from error
@@ -3544,7 +4075,7 @@ def translate_ja_master(
         else:
             part_dir = _private_child(stage, part_dir_name, create=not reuse_only)
             part = invoke(prompt, part_dir, "part-" + str(expected.part_index).zfill(4), validator,
-                          hermes_settings=hermes_settings, reuse_only=reuse_only)
+                          codex_settings=codex_settings, reuse_only=reuse_only)
         part_raw = serialize_stateful_part(part)
         if canonical_present:
             # invoke has validated this part against the current prompt and
@@ -3712,7 +4243,8 @@ def _cue_asr_quality_context(
 
 
 def build_v2d_review_request(master: V2DMaster, package: StatefulSubtitlePackage,
-                             first_pass: StatefulSubtitleResult) -> QualityReviewRequest:
+                             first_pass: StatefulSubtitleResult, *,
+                             targeted_review_evidence=None) -> QualityReviewRequest:
     """Bind review inputs to this JA Master, translation package and result."""
     master = _validate_master(master)
     validated = validate_stateful_result(first_pass, package)
@@ -3781,6 +4313,11 @@ def build_v2d_review_request(master: V2DMaster, package: StatefulSubtitlePackage
             source_quality_action="KEEP",
             source_quality_reason="no_quality_objection",
             raw_asr_context=raw_context,
+            targeted_second_evidence=(targeted_review_evidence or {}).get(master_cue.cue_id),
+            translation_requested_audio=(
+                master_cue.cue_id in (targeted_review_evidence or {})
+                and getattr(output, "needs_audio_evidence", False)
+            ),
             asr_source_quality=hints_by_cue.get(master_cue.cue_id),
         ))
     request = QualityReviewRequest(
@@ -3815,6 +4352,11 @@ V2D_REVIEW_SOURCE_LABEL_CORRECTION_ADDENDUM = (
     "- In V2D_SOURCE_BOUND_INPUT, each cue's Japanese Master text is explicitly named ja_master_text, and its ASR speech hypothesis is named asr_hypothesis_ja (asr_source_texts in ja_master_source_summary).\n"
     "- ONLY verified_external_ja (non-null when has_verified_external_ja=true and listed in verified_external_ja_texts) is an external JA subtitle source. When verified_external_ja is null (has_verified_external_ja=false), there is NO external JA subtitle at all.\n"
     "- NEVER treat agreement between ja_master_text and asr_hypothesis_ja (or adjacent raw_asr_context) as two independent agreeing sources: ja_master_text was synthesized FROM asr_hypothesis_ja."
+    "\nV2D_PROPER_NAME_REVIEW: If a genuinely separate audio pass and the surrounding dialogue "
+    "support the same proper name, consider a paired Japanese and Korean REPAIR only when that wording "
+    "belongs to the current cue. Context can corroborate a name, but cannot establish its spoken timing. "
+    "If the new evidence spans neighboring cues and the name's cue is uncertain, use AMBIGUOUS. "
+    "Do not invent a name, move it between cues, or alter timestamps.\n"
 )
 
 
@@ -3861,6 +4403,10 @@ def _sanitize_model_facing_review_cue(
         "raw_asr_context": raw_cue.get("raw_asr_context"),
         "asr_source_quality": raw_cue.get("asr_source_quality"),
     }
+    if raw_cue.get("targeted_second_evidence") is not None:
+        out["targeted_second_evidence"] = raw_cue["targeted_second_evidence"]
+    if raw_cue.get("translation_requested_audio") is True:
+        out["translation_requested_audio"] = True
     return out
 
 
@@ -3872,7 +4418,7 @@ def _format_v2d_review_query(
     correct_source_labels: bool,
 ) -> str:
     import re
-    from teddy_discovery_stateful_quality_review_runner import QUALITY_REVIEW_QUERY
+    from teddy_discovery_stateful_quality_review_runner import INLINE_QUALITY_REVIEW_QUERY
 
     if not correct_source_labels:
         first_replacement = (
@@ -3880,7 +4426,7 @@ def _format_v2d_review_query(
             if chunked else
             "Review every Japanese Master cue in source order, including non-filtering KEEP hints."
         )
-        query = QUALITY_REVIEW_QUERY.replace(
+        query = INLINE_QUALITY_REVIEW_QUERY.replace(
             "Review EVERY cue in source order, including source-quality KEEP.",
             first_replacement,
         ).replace("external JA", "Japanese Master").replace("External JA", "Japanese Master")
@@ -3899,7 +4445,7 @@ def _format_v2d_review_query(
             query += V2D_REVIEW_VAD_EVIDENCE_ADDENDUM
         return query
 
-    query = QUALITY_REVIEW_QUERY
+    query = INLINE_QUALITY_REVIEW_QUERY
     first_replacement = (
         "Review every Japanese Master cue in this chunk in source order, including non-filtering KEEP hints."
         if chunked else
@@ -3934,8 +4480,7 @@ def _format_v2d_review_query(
         flags=re.IGNORECASE,
     )
     query = query.replace("accepted_stt_ja", "asr_hypothesis_ja").replace("accepted STT", "asr_hypothesis_ja")
-    query = query.replace("external JA", "verified_external_ja").replace("External JA", "verified_external_ja")
-    query = query.replace("external_ja", "verified_external_ja")
+    query = re.sub(r"\bexternal(?: JA|_ja)\b", "verified_external_ja", query, flags=re.IGNORECASE)
 
     query += V2D_REVIEW_HALLUCINATION_AND_DEDUP_ADDENDUM.replace(
         "external_ja", "verified_external_ja",
@@ -3944,7 +4489,7 @@ def _format_v2d_review_query(
     if signals_by_cue and any("vad_audio_evidence" in sig for sig in signals_by_cue.values()):
         query += V2D_REVIEW_VAD_EVIDENCE_ADDENDUM.replace(
             "external_ja absence", "verified_external_ja absence (has_verified_external_ja=false)",
-        ).replace("external_ja", "verified_external_ja")
+        )
     if signals_by_cue and any("whisper_diagnostic_evidence" in sig for sig in signals_by_cue.values()):
         query += V2D_REVIEW_WHISPER_DIAGNOSTIC_ADDENDUM
     return query
@@ -3986,6 +4531,30 @@ def _review_source_manifest(
     return rows
 
 
+def _translation_audio_review_instruction(cues):
+    if not any(cue.get("translation_requested_audio") is True for cue in cues):
+        return ""
+    return (
+        "\nV2D_TRANSLATION_AUDIO_REVIEW: For a cue marked translation_requested_audio, "
+        "address the conflict that led to audio rechecking. In reason, identify the disputed "
+        "word or meaning and compare the first-pass reading with the separate audio evidence. "
+        "If the evidence supports a correction within this cue, return REPAIR with both Japanese "
+        "and Korean replacements. If the requested clarification is still uncertain, return "
+        "AMBIGUOUS and preserve the original cue. Do not use a general KEEP reason to close an "
+        "unresolved audio request. Do not move words to another cue or change timing.\n"
+    )
+
+
+def _preserve_unresolved_translation_audio(result, request):
+    """Treat KEEP on a still-flagged cue as unresolved, preserving its original text."""
+    flagged = {cue.cue_id for cue in request.cues if cue.translation_requested_audio}
+    return replace(result, cues=tuple(
+        replace(cue, action="AMBIGUOUS", category="AMBIGUOUS")
+        if cue.cue_id in flagged and cue.action == "KEEP" else cue
+        for cue in result.cues
+    ))
+
+
 def _review_prompt(
     request: QualityReviewRequest,
     master: V2DMaster,
@@ -4018,6 +4587,7 @@ def _review_prompt(
         "target_cue_ids": None if target_cue_ids is None else list(target_cue_ids),
         "source_quality_field_note": "Legacy compatibility field only; KEEP/no_quality_objection is a neutral placeholder, not a classifier verdict.",
     }
+    query += _translation_audio_review_instruction(req_payload["cues"])
     prompt = (query + "\nV2D_SOURCE_BOUND_INPUT=" + _wire(payload).decode("utf-8")).encode("utf-8")
     if len(prompt) > V2D_MAX_PROMPT_BYTES:
         raise V2DError("review prompt exceeds the existing native prompt bound")
@@ -4924,6 +5494,7 @@ def _build_short_id_review_chunk_prompt(
         "target_cue_ids": target_short_ids,
         "source_quality_field_note": "Legacy compatibility field only; KEEP/no_quality_objection is a neutral placeholder, not a classifier verdict.",
     }
+    query += _translation_audio_review_instruction(chunk_cues)
     return (query + SHORT_REVIEW_ID_ADDENDUM + "\nV2D_SOURCE_BOUND_INPUT=" + _wire(payload).decode("utf-8")).encode("utf-8")
 
 
@@ -5009,10 +5580,11 @@ def run_targeted_review(
     first_pass: StatefulSubtitleResult,
     *,
     invoke: Callable,
-    hermes_settings: HermesExecutionSettings,
+    codex_settings: CodexExecutionSettings,
     staging_root: str | Path,
     reuse_only: bool = False,
     extra_target_cue_ids: tuple[str, ...] = (),
+    targeted_review_evidence=None,
     allow_limited_json_recovery: bool = False,
     reuse_verified_review_baseline: bool = False,
     vad_evidence_runner: Callable | None = None,
@@ -5023,10 +5595,12 @@ def run_targeted_review(
     correct_review_source_labels: bool = True,
 ) -> V2DReviewOutcome:
     """Run/reuse full-title triage, bounded suspect review, VAD and Whisper diagnostic follow-ups."""
-    if type(hermes_settings) is not HermesExecutionSettings:
-        raise V2DError("resolved Hermes profile settings are required")
+    if type(codex_settings) is not CodexExecutionSettings:
+        raise V2DError("resolved Codex profile settings are required")
     master = _validate_master(master)
-    request = build_v2d_review_request(master, package, first_pass)
+    request = build_v2d_review_request(
+        master, package, first_pass, targeted_review_evidence=targeted_review_evidence,
+    )
     signals_by_cue, _ = _cue_asr_quality_context(master)
     signal_suspect_ids = {
         cid for cid, sig in signals_by_cue.items()
@@ -5036,7 +5610,7 @@ def run_targeted_review(
     request_sha = review_request_sha256(request)
     triage_reuse = reuse_only or reuse_verified_review_baseline
     # Historical B1 triage/final receipts used legacy prompt labels; keep exact prompt match when verifying them.
-    baseline_correct_labels = False if (reuse_only or reuse_verified_review_baseline) else correct_review_source_labels
+    baseline_correct_labels = False if reuse_verified_review_baseline else correct_review_source_labels
     request_dir = _private_child(root, request_sha, create=not triage_reuse)
     triage_dir = _private_child(request_dir, "triage", create=not triage_reuse)
     triage_id = str(uuid.uuid5(V2D_SESSION_NAMESPACE, request_sha + ":triage"))
@@ -5051,6 +5625,123 @@ def run_targeted_review(
             raise
         use_chunked = True
         triage_prompt = b""
+
+    cue_index_by_id = {cue.cue_id: i for i, cue in enumerate(request.cues)}
+    all_ids = tuple(cue_index_by_id)
+    real_to_short = {cid: f"Q{i + 1:03d}" for i, cid in enumerate(all_ids)}
+    short_to_real = {sid: cid for cid, sid in real_to_short.items()}
+
+    def execute_review(directory, label, ids, *, stage_signals, corrected,
+                       stage_reuse, initial_prompt=None, initial_short=False):
+        """Submit only bounded review requests and replay recorded splits on resume."""
+        def short_prompt(targets):
+            indices = tuple(cue_index_by_id[cid] for cid in targets)
+            # Split multiple targets before trimming their overlapping context.
+            # Narrow context only when a single target cannot fit.
+            for radius in ((2, 1, 0) if len(indices) == 1 else (2,)):
+                context = tuple(sorted({
+                    neighbor for i in indices
+                    for neighbor in range(max(0, i - radius), min(len(all_ids), i + radius + 1))
+                }))
+                prompt = _build_short_id_review_chunk_prompt(
+                    request, master, cue_indices=context, target_indices=indices,
+                    real_to_short=real_to_short, signals_by_cue=stage_signals,
+                    correct_source_labels=corrected,
+                )
+                if len(prompt) <= V2D_MAX_PROMPT_BYTES:
+                    return prompt
+            return prompt
+
+        def run(targets, part_label, prompt=None, short=True):
+            if prompt is None:
+                prompt = short_prompt(targets)
+            middle = len(targets) // 2
+
+            def split():
+                left, left_bytes = run(targets[:middle], part_label + "-a")
+                right, right_bytes = run(targets[middle:], part_label + "-b")
+                return replace(left, cues=left.cues + right.cues), max(left_bytes, right_bytes)
+
+            if len(prompt) > V2D_MAX_PROMPT_BYTES:
+                if not middle:
+                    raise V2DHold("REVIEW_PROMPT_TOO_LARGE_ATOMIC_LIMIT")
+                return split()
+
+            def validate(raw):
+                if short:
+                    raw = _restore_short_id_review_payload(
+                        raw, request=request,
+                        expected_short_ids=tuple(real_to_short[cid] for cid in targets),
+                        short_to_real=short_to_real,
+                        allow_limited_json_recovery=allow_limited_json_recovery,
+                    )
+                result = parse_review_result(raw, request, target_cue_ids=targets)
+                return _preserve_unresolved_translation_audio(result, request)
+
+            def failure_record(code):
+                return _wire({
+                    "schema_version": 1,
+                    "reason_code": code,
+                    "request_sha256": request_sha,
+                    "prompt_sha256": _sha(prompt),
+                    "target_ids_sha256": _sha(_wire(targets)),
+                    "codex_execution_settings": codex_settings.evidence(),
+                    "split_index": middle,
+                })
+
+            split_paths = {
+                "CODEX_TIMEOUT": directory / f"{part_label}-timeout-split.json",
+                "CODEX_OUTPUT_INVALID": directory / f"{part_label}-output-invalid-split.json",
+            }
+            saved = [(code, path) for code, path in split_paths.items()
+                     if path.exists() or path.is_symlink()]
+            if len(saved) > 1:
+                raise V2DHold("REVIEW_FAILURE_SPLIT_CONFLICT")
+            if saved:
+                code, path = saved[0]
+                if _read_private_owned(path, max_bytes=8192) != failure_record(code):
+                    raise V2DHold("REVIEW_FAILURE_SPLIT_DETACHED")
+                if not middle:
+                    raise V2DHold(f"REVIEW_{code}_ATOMIC_LIMIT")
+                return split()
+
+            try:
+                result = invoke(
+                    prompt, directory, part_label, validate,
+                    codex_settings=codex_settings, reuse_only=stage_reuse,
+                )
+            except Exception as error:
+                code = _codex_cli_failure_code(error)
+                if stage_reuse or code not in split_paths:
+                    raise
+                _write_exclusive(split_paths[code], failure_record(code))
+                if not middle:
+                    raise V2DHold(f"REVIEW_{code}_ATOMIC_LIMIT") from error
+                return split()
+            if type(result) is not QualityReviewResult or tuple(
+                cue.cue_id for cue in result.cues
+            ) != targets:
+                raise V2DError("review cue coverage/order differs")
+            return result, len(prompt)
+
+        return run(ids, label, initial_prompt, initial_short if initial_prompt is not None else True)
+
+    def execute_targeted(directory, targets, *, stage_signals, corrected, stage_reuse, prefer_short):
+        prompt = None
+        if not prefer_short:
+            try:
+                prompt = _review_prompt(
+                    request, master, target_cue_ids=targets, signals_by_cue=stage_signals,
+                    correct_source_labels=corrected,
+                )
+            except V2DError as error:
+                if "exceeds the existing native prompt bound" not in str(error):
+                    raise
+        return execute_review(
+            directory, "v2d-targeted-final-review", targets,
+            stage_signals=stage_signals, corrected=corrected, stage_reuse=stage_reuse,
+            initial_prompt=prompt,
+        )
 
     diag_enabled = (targeted_diagnostic_limits is not None or whisper_diagnostic_runner is not None)
     vad_enabled = (targeted_vad_limits is not None or vad_evidence_runner is not None or diag_enabled)
@@ -5070,8 +5761,6 @@ def run_targeted_review(
         prior_final_sha: str | None,
         prior_target_ids: tuple[str, ...],
         use_short: bool,
-        real_to_short: dict[str, str] | None = None,
-        short_to_real: dict[str, str] | None = None,
     ) -> V2DReviewOutcome:
         vad_payload, vad_raw, vad_art_sha, vad_link_sha = _load_or_run_targeted_vad_evidence(
             master, request, vad_plan,
@@ -5099,60 +5788,16 @@ def run_targeted_review(
         def _build_and_invoke_targeted_followup(
             *,
             stage_subdir: str,
-            session_suffix: str,
             stage_signals: dict[str, dict[str, object]],
             target_cids: tuple[str, ...],
             stage_reuse: bool,
             use_corrected_labels: bool,
-        ) -> tuple[QualityReviewResult, bytes]:
+        ) -> tuple[QualityReviewResult, int]:
             fdir = _private_child(request_dir, stage_subdir, create=not stage_reuse)
-            if not use_short:
-                fprompt = _review_prompt(
-                    request, master, target_cue_ids=target_cids, signals_by_cue=stage_signals,
-                    correct_source_labels=use_corrected_labels,
-                )
-                fres = invoke(
-                    fprompt, fdir, "v2d-targeted-final-review",
-                    lambda raw: parse_review_result(raw, request, target_cue_ids=target_cids),
-                    hermes_settings=hermes_settings, reuse_only=stage_reuse,
-                )
-            else:
-                id_to_index = {cue.cue_id: i for i, cue in enumerate(request.cues)}
-                t_indices = tuple(id_to_index[cid] for cid in target_cids)
-                ctx_set: set[int] = set()
-                for ti in t_indices:
-                    for ci in range(max(0, ti - 2), min(len(request.cues), ti + 3)):
-                        ctx_set.add(ci)
-                ctx_indices = tuple(sorted(ctx_set))
-                fprompt = _build_short_id_review_chunk_prompt(
-                    request, master, cue_indices=ctx_indices, target_indices=t_indices,
-                    real_to_short=real_to_short, signals_by_cue=stage_signals,
-                    correct_source_labels=use_corrected_labels,
-                )
-                if len(fprompt) > V2D_MAX_PROMPT_BYTES:
-                    fprompt = _build_short_id_review_chunk_prompt(
-                        request, master, cue_indices=t_indices, target_indices=t_indices,
-                        real_to_short=real_to_short, signals_by_cue=stage_signals,
-                        correct_source_labels=use_corrected_labels,
-                    )
-                if len(fprompt) > V2D_MAX_PROMPT_BYTES:
-                    raise V2DError("follow-up targeted review prompt exceeds the existing native prompt bound")
-                t_short_ids = tuple(real_to_short[cid] for cid in target_cids)
-
-                def _val(raw, *, _sids=t_short_ids, _rids=target_cids):
-                    restored = _restore_short_id_review_payload(
-                        raw, request=request, expected_short_ids=_sids, short_to_real=short_to_real,
-                        allow_limited_json_recovery=allow_limited_json_recovery,
-                    )
-                    return parse_review_result(restored, request, target_cue_ids=_rids)
-
-                fres = invoke(
-                    fprompt, fdir, "v2d-targeted-final-review",
-                    _val, hermes_settings=hermes_settings, reuse_only=stage_reuse,
-                )
-            if type(fres) is not QualityReviewResult:
-                raise V2DError("follow-up targeted review executor returned an invalid result")
-            return fres, fprompt
+            return execute_targeted(
+                fdir, target_cids, stage_signals=stage_signals,
+                corrected=use_corrected_labels, stage_reuse=stage_reuse, prefer_short=use_short,
+            )
 
         vad_summary = {
             "vad_engine": vad_payload["vad_engine"],
@@ -5187,7 +5832,6 @@ def run_targeted_review(
             if vad_stage_path.is_dir():
                 opt1_res, _ = _build_and_invoke_targeted_followup(
                     stage_subdir=vad_subdir,
-                    session_suffix=":targeted-final-vad:" + vad_art_sha,
                     stage_signals=enriched_vad_signals,
                     target_cids=vad_target_ids,
                     stage_reuse=True,
@@ -5204,11 +5848,10 @@ def run_targeted_review(
         else:
             vad_res, vad_prompt = _build_and_invoke_targeted_followup(
                 stage_subdir=vad_subdir,
-                session_suffix=":targeted-final-vad:" + vad_art_sha,
                 stage_signals=enriched_vad_signals,
                 target_cids=vad_target_ids,
                 stage_reuse=(reuse_only or reuse_verified_vad_evidence),
-                use_corrected_labels=(False if (reuse_only or reuse_verified_vad_evidence) else correct_review_source_labels),
+                use_corrected_labels=(False if reuse_verified_vad_evidence else correct_review_source_labels),
             )
             vad_id = str(uuid.uuid5(V2D_SESSION_NAMESPACE, request_sha + ":targeted-final-vad:" + vad_art_sha))
             vad_res = bind_review_execution_provenance(vad_res, request, vad_id)
@@ -5217,7 +5860,7 @@ def run_targeted_review(
             final_raw = serialize_review_result(merged_final, request)
             union_set = set(prior_target_ids) | set(vad_target_ids)
             merged_targets = tuple(cue.cue_id for cue in request.cues if cue.cue_id in union_set)
-            vad_summary["followup_review_prompt_bytes"] = len(vad_prompt)
+            vad_summary["followup_review_prompt_bytes"] = vad_prompt
             return V2DReviewOutcome(
                 request, triage, merged_final, _sha(triage_raw), _sha(final_raw),
                 merged_targets, vad_art_sha, vad_link_sha, vad_summary, vad_raw, prior_final_sha,
@@ -5249,7 +5892,6 @@ def run_targeted_review(
             }
         diag_res, diag_prompt = _build_and_invoke_targeted_followup(
             stage_subdir="targeted-final-diag-" + diag_art_sha[:16],
-            session_suffix=":targeted-final-diag:" + diag_art_sha,
             stage_signals=enriched_diag_signals,
             target_cids=vad_target_ids,
             stage_reuse=reuse_only,
@@ -5274,7 +5916,7 @@ def run_targeted_review(
             "diagnostic_artifact_sha256": diag_art_sha,
             "diagnostic_linkage_sha256": diag_link_sha,
             "correct_source_labels": correct_review_source_labels,
-            "followup_review_prompt_bytes": len(diag_prompt),
+            "followup_review_prompt_bytes": diag_prompt,
         }
         return V2DReviewOutcome(
             request, triage, merged_final, _sha(triage_raw), _sha(final_raw),
@@ -5283,13 +5925,10 @@ def run_targeted_review(
         )
 
     if not use_chunked:
-        triage = invoke(
-            triage_prompt, triage_dir, "v2d-triage",
-            lambda raw: parse_review_result(raw, request),
-            hermes_settings=hermes_settings, reuse_only=triage_reuse,
+        triage, _ = execute_review(
+            triage_dir, "v2d-triage", all_ids, stage_signals=signals_by_cue,
+            corrected=baseline_correct_labels, stage_reuse=triage_reuse, initial_prompt=triage_prompt,
         )
-        if type(triage) is not QualityReviewResult:
-            raise V2DError("triage executor returned an invalid review result")
         triage = bind_review_execution_provenance(triage, request, triage_id)
         triage_raw = serialize_review_result(triage, request)
         target_ids = select_suspect_cue_ids(request, triage)
@@ -5311,17 +5950,10 @@ def run_targeted_review(
                     prior_final_sha=None, prior_target_ids=target_ids,
                     use_short=False,
                 )
-            final_prompt = _review_prompt(
-                request, master, target_cue_ids=target_ids, signals_by_cue=active_signals,
-                correct_source_labels=baseline_correct_labels,
+            target_result, _ = execute_targeted(
+                final_dir, target_ids, stage_signals=active_signals,
+                corrected=baseline_correct_labels, stage_reuse=final_reuse, prefer_short=False,
             )
-            target_result = invoke(
-                final_prompt, final_dir, "v2d-targeted-final-review",
-                lambda raw: parse_review_result(raw, request, target_cue_ids=target_ids),
-                hermes_settings=hermes_settings, reuse_only=final_reuse,
-            )
-            if type(target_result) is not QualityReviewResult:
-                raise V2DError("targeted review executor returned an invalid result")
             target_result = bind_review_execution_provenance(target_result, request, final_id)
             final = merge_target_review_result(request, target_ids, target_result)
             final = bind_review_execution_provenance(final, request, final_id)
@@ -5334,8 +5966,6 @@ def run_targeted_review(
         return V2DReviewOutcome(request, triage, final, _sha(triage_raw), _sha(final_raw), target_ids)
 
     # Chunked short-ID fallback when whole-title review prompt exceeds 128KB bound.
-    real_to_short = {cue.cue_id: f"Q{i + 1:03d}" for i, cue in enumerate(request.cues)}
-    short_to_real = {short: real for real, short in real_to_short.items()}
     chunks = _pack_short_id_review_chunks(
         request, master, real_to_short, signals_by_cue=signals_by_cue,
         correct_source_labels=baseline_correct_labels,
@@ -5344,21 +5974,11 @@ def run_targeted_review(
     for part_idx, (cue_indices, chunk_prompt) in enumerate(chunks, 1):
         chunk_dir = _private_child(triage_dir, f"chunk-{part_idx:02d}", create=not triage_reuse)
         chunk_real_ids = tuple(request.cues[i].cue_id for i in cue_indices)
-        chunk_short_ids = tuple(real_to_short[cid] for cid in chunk_real_ids)
-
-        def validate_chunk(raw, *, _sids=chunk_short_ids, _rids=chunk_real_ids):
-            restored = _restore_short_id_review_payload(
-                raw, request=request, expected_short_ids=_sids, short_to_real=short_to_real,
-                allow_limited_json_recovery=allow_limited_json_recovery,
-            )
-            return parse_review_result(restored, request, target_cue_ids=_rids)
-
-        part_res = invoke(
-            chunk_prompt, chunk_dir, f"v2d-triage-chunk-{part_idx:02d}",
-            validate_chunk, hermes_settings=hermes_settings, reuse_only=triage_reuse,
+        part_res, _ = execute_review(
+            chunk_dir, f"v2d-triage-chunk-{part_idx:02d}", chunk_real_ids,
+            stage_signals=signals_by_cue, corrected=baseline_correct_labels,
+            stage_reuse=triage_reuse, initial_prompt=chunk_prompt, initial_short=True,
         )
-        if type(part_res) is not QualityReviewResult:
-            raise V2DError("chunked triage executor returned an invalid review result")
         merged_triage_cues.extend(part_res.cues)
     triage = QualityReviewResult(
         schema_version=2,
@@ -5379,42 +5999,10 @@ def run_targeted_review(
         final_reuse = reuse_only or reuse_verified_review_baseline
         final_dir = _private_child(request_dir, "targeted-final", create=not final_reuse)
         final_id = str(uuid.uuid5(V2D_SESSION_NAMESPACE, request_sha + ":targeted-final"))
-        id_to_index = {cue.cue_id: i for i, cue in enumerate(request.cues)}
-        target_indices = tuple(id_to_index[cid] for cid in target_ids)
-        ctx_indices_set: set[int] = set()
-        for ti in target_indices:
-            for ci in range(max(0, ti - 2), min(len(request.cues), ti + 3)):
-                ctx_indices_set.add(ci)
-        ctx_indices = tuple(sorted(ctx_indices_set))
-        final_prompt = _build_short_id_review_chunk_prompt(
-            request, master, cue_indices=ctx_indices, target_indices=target_indices,
-            real_to_short=real_to_short, signals_by_cue=signals_by_cue,
-            correct_source_labels=baseline_correct_labels,
+        target_result, _ = execute_targeted(
+            final_dir, target_ids, stage_signals=signals_by_cue,
+            corrected=baseline_correct_labels, stage_reuse=final_reuse, prefer_short=True,
         )
-        if len(final_prompt) > V2D_MAX_PROMPT_BYTES:
-            # Drop surrounding context if many targets; keep exact targets within bound.
-            final_prompt = _build_short_id_review_chunk_prompt(
-                request, master, cue_indices=target_indices, target_indices=target_indices,
-                real_to_short=real_to_short, signals_by_cue=signals_by_cue,
-                correct_source_labels=baseline_correct_labels,
-            )
-        if len(final_prompt) > V2D_MAX_PROMPT_BYTES:
-            raise V2DError("targeted final review prompt exceeds the existing native prompt bound")
-        target_short_ids = tuple(real_to_short[cid] for cid in target_ids)
-
-        def validate_final(raw, *, _sids=target_short_ids, _rids=target_ids):
-            restored = _restore_short_id_review_payload(
-                raw, request=request, expected_short_ids=_sids, short_to_real=short_to_real,
-                allow_limited_json_recovery=allow_limited_json_recovery,
-            )
-            return parse_review_result(restored, request, target_cue_ids=_rids)
-
-        target_result = invoke(
-            final_prompt, final_dir, "v2d-targeted-final-review",
-            validate_final, hermes_settings=hermes_settings, reuse_only=final_reuse,
-        )
-        if type(target_result) is not QualityReviewResult:
-            raise V2DError("targeted review executor returned an invalid result")
         target_result = bind_review_execution_provenance(target_result, request, final_id)
         final = merge_target_review_result(request, target_ids, target_result)
         final = bind_review_execution_provenance(final, request, final_id)
@@ -5423,7 +6011,6 @@ def run_targeted_review(
         return _run_follow_up_vad_and_diag_review(
             base_final=final, prior_final_sha=_sha(final_raw),
             prior_target_ids=target_ids, use_short=True,
-            real_to_short=real_to_short, short_to_real=short_to_real,
         )
     return V2DReviewOutcome(request, triage, final, _sha(triage_raw), _sha(final_raw), target_ids)
 
@@ -5537,7 +6124,7 @@ class V2DPipelineResult:
     translation: StatefulSubtitleResult | None = field(repr=False)
     review: V2DReviewOutcome | None = field(repr=False)
     output_hashes: tuple[tuple[str, str], ...] = ()
-    hermes_attempts_started: int = 0
+    codex_attempts_started: int = 0
     targeted_asr_requests_started: int = 0
     elapsed_seconds: float = 0.0
     gpu_diagnostic_requests_started: int = 0
@@ -5548,7 +6135,7 @@ def run_v2d_pipeline(
     plan: UtteranceReviewPlan,
     *,
     invoke: Callable,
-    hermes_settings: HermesExecutionSettings,
+    codex_settings: CodexExecutionSettings,
     staging_root: str | Path,
     output_directory: str | Path,
     claim_token: int,
@@ -5569,6 +6156,8 @@ def run_v2d_pipeline(
     whisper_diagnostic_runner: Callable | None = None,
     targeted_diagnostic_limits: TargetedDiagnosticLimits | None = None,
     correct_review_source_labels: bool = True,
+    bounded_translation_requests: bool = False,
+    batch_prompt_limit_bytes: int | None = None,
 ) -> V2DPipelineResult:
     """Connected offline/live-injectable V2-D path; never bypasses validators."""
     budget = None
@@ -5578,7 +6167,7 @@ def run_v2d_pipeline(
     preserved_translation_uncertainty_report: tuple[dict[str, object], ...] = ()
     try:
         requested_batching = getattr(invoke, "_v2d_batch_groups", None)
-        invoke, executor_owner = _stage_bound_native_invoke(invoke, hermes_settings)
+        invoke, executor_owner = _stage_bound_native_invoke(invoke, codex_settings)
         if executor_owner is not None and execution_limits is None:
             return V2DPipelineResult("LIMIT_STOP", "EXECUTION_LIMITS_REQUIRED",
                                       None, None, None, None)
@@ -5589,6 +6178,17 @@ def run_v2d_pipeline(
             invoke._v2d_batch_groups = (executor_owner is not None or requested_batching is True)
         verified_before = len(getattr(executor_owner, "_verified_attempts", ()))
         plan = validate_utterance_review_plan(plan)
+        configure_checkpoints = getattr(
+            targeted_runner, "configure_checkpoint_directory", None,
+        )
+        if callable(configure_checkpoints):
+            if reuse_only:
+                configure_checkpoints(None)
+            else:
+                configure_checkpoints(
+                    Path(staging_root).absolute()
+                    / "targeted-asr-window-checkpoints"
+                )
         output = _private_dir(output_directory)
         diag_requested = (targeted_diagnostic_limits is not None or whisper_diagnostic_runner is not None)
         vad_requested = (targeted_vad_limits is not None or vad_evidence_runner is not None or reuse_verified_vad_evidence or diag_requested)
@@ -5628,11 +6228,13 @@ def run_v2d_pipeline(
                 )
         effective_groups = active_groups + supplemental_groups
         adjudication = adjudicate_ja_master(
-            plan, invoke=invoke, hermes_settings=hermes_settings,
+            plan, invoke=invoke, codex_settings=codex_settings,
             staging_root=staging_root, claim_token=claim_token, reuse_only=reuse_only,
             batch_groups=batch_groups,
             exclude_group_ids=excluded_outside_span_ids,
             supplemental_groups=supplemental_groups,
+            use_short_id_mapping_for_uncached=use_short_id_mapping_for_uncached,
+            prompt_limit_bytes=batch_prompt_limit_bytes,
         )
         targeted_evidence = None
         initial_audio_groups = tuple(
@@ -5659,9 +6261,11 @@ def run_v2d_pipeline(
                         staging_root=staging_root, reuse_only=reuse_only,
                     ))
             targeted_evidence = _combine_targeted_evidence(tuple(early_items))
+            if not _has_usable_targeted_segments(targeted_evidence):
+                raise V2DHold("TARGETED_ASR_EVIDENCE_NO_USABLE_SEGMENTS")
             adjudication = _readjudicate_targeted_groups(
                 plan, adjudication, targeted_evidence,
-                invoke=invoke, hermes_settings=hermes_settings,
+                invoke=invoke, codex_settings=codex_settings,
                 staging_root=staging_root, claim_token=claim_token,
                 reuse_only=reuse_only, batch_groups=batch_groups,
                 exclude_group_ids=excluded_outside_span_ids,
@@ -5669,6 +6273,7 @@ def run_v2d_pipeline(
                 allow_limited_json_recovery=allow_limited_json_recovery,
                 recovery_log=json_recovery_log,
                 use_short_id_mapping_for_uncached=use_short_id_mapping_for_uncached,
+                prompt_limit_bytes=batch_prompt_limit_bytes,
             )
             if any(item.audio_evidence_needed for item in adjudication.groups):
                 if not private_provisional_completion:
@@ -5690,10 +6295,11 @@ def run_v2d_pipeline(
         initial_translation_evidence = (None if targeted_evidence is None
                                         else _targeted_translation_evidence(master, targeted_evidence))
         package, translated = translate_ja_master(
-            master, invoke=invoke, hermes_settings=hermes_settings,
+            master, invoke=invoke, codex_settings=codex_settings,
             staging_root=staging_root, claim_token=claim_token,
             semantic_policy=semantic_policy, reuse_only=(reuse_only or reuse_verified_translation),
             targeted_evidence_by_cue=initial_translation_evidence,
+            bounded_translation_requests=bounded_translation_requests,
             targeted_evidence_sha256=(targeted_evidence.linkage_sha256
                                       if targeted_evidence is not None and initial_translation_evidence else None),
         )
@@ -5702,8 +6308,44 @@ def run_v2d_pipeline(
             if isinstance(cue, StatefulCueOutput) and cue.needs_audio_evidence
         )
         extra_review_cue_ids: tuple[str, ...] = ()
+        late_review_projection = {}
         if post_translation_audio_cues and private_provisional_completion:
             master_by_id = {cue.cue_id: cue for cue in master.cues}
+            if targeted_runner is not None or reuse_only:
+                existing_sources = ({source_id for source_id, _, _ in targeted_evidence.source_window_evidence}
+                                    if targeted_evidence is not None else set())
+                requested_ids = set()
+                for cue in post_translation_audio_cues:
+                    sources = {ref.source_id for ref in master_by_id[cue.cue_id].source_references
+                               if ref.source in {EVIDENCE_SOURCE_ASR_SEGMENT, "external_ja"}}
+                    if sources - existing_sources:
+                        requested_ids.add(cue.cue_id)
+                review_evidence_items = [] if targeted_evidence is None else [targeted_evidence]
+                if requested_ids:
+                    selected_translation = replace(translated, cues=tuple(
+                        replace(cue, needs_audio_evidence=False)
+                        if isinstance(cue, StatefulCueOutput) and cue.needs_audio_evidence
+                        and cue.cue_id not in requested_ids else cue
+                        for cue in translated.cues
+                    ))
+                    for pending in _build_targeted_requests(master, selected_translation):
+                        if budget is not None:
+                            budget.require_time(reason="WALL_TIME_LIMIT_BEFORE_TARGETED_ASR")
+                        if type(pending) is _V2DTargetedRequest:
+                            item = _load_or_run_targeted_evidence(
+                                pending, master=master, targeted_runner=targeted_runner,
+                                staging_root=staging_root, reuse_only=reuse_only,
+                            )
+                        else:
+                            item = _load_or_run_external_targeted_evidence(
+                                pending, master=master, targeted_runner=targeted_runner,
+                                staging_root=staging_root, reuse_only=reuse_only,
+                            )
+                        review_evidence_items.append(item)
+                late_review_projection = _project_targeted_review_evidence(
+                    master, review_evidence_items,
+                    {cue.cue_id for cue in post_translation_audio_cues},
+                )
             preserved_translation_uncertainty_report = tuple({
                 "cue_id": cue.cue_id,
                 "group_id": master_by_id[cue.cue_id].group_id,
@@ -5714,7 +6356,12 @@ def run_v2d_pipeline(
                 "end_ms": _fraction(master_by_id[cue.cue_id].end_ms),
                 "source_keys": [ref.key for ref in master_by_id[cue.cue_id].source_references],
                 "original_needs_audio_evidence": True,
-                "provisional_disposition": "PRESERVED_FOR_TARGETED_REVIEW_NO_LATE_ASR",
+                "provisional_disposition": (
+                    "PRESERVED_FOR_TARGETED_REVIEW_WITH_AUDIO_EVIDENCE"
+                    if cue.cue_id in late_review_projection
+                    and late_review_projection[cue.cue_id].text_evidence else
+                    "PRESERVED_FOR_TARGETED_REVIEW_NO_USABLE_AUDIO_EVIDENCE"
+                ),
             } for cue in post_translation_audio_cues)
             extra_review_cue_ids = tuple(cue.cue_id for cue in post_translation_audio_cues)
         elif post_translation_audio_cues:
@@ -5759,13 +6406,17 @@ def run_v2d_pipeline(
             later_evidence = _combine_targeted_evidence(tuple(evidence_items))
             targeted_evidence = (later_evidence if targeted_evidence is None else
                                  _combine_targeted_evidence((targeted_evidence, later_evidence)))
+            if not _has_usable_targeted_segments(targeted_evidence):
+                raise V2DHold("TARGETED_ASR_EVIDENCE_NO_USABLE_SEGMENTS")
             adjudication = _readjudicate_targeted_groups(
                 plan, adjudication, targeted_evidence,
-                invoke=invoke, hermes_settings=hermes_settings,
+                invoke=invoke, codex_settings=codex_settings,
                 staging_root=staging_root, claim_token=claim_token,
                 reuse_only=reuse_only, batch_groups=batch_groups,
                 exclude_group_ids=excluded_outside_span_ids,
                 supplemental_groups=supplemental_groups,
+                use_short_id_mapping_for_uncached=use_short_id_mapping_for_uncached,
+                prompt_limit_bytes=batch_prompt_limit_bytes,
             )
             master = materialize_ja_master(
                 plan, adjudication,
@@ -5779,10 +6430,11 @@ def run_v2d_pipeline(
                 master, targeted_evidence,
             )
             package, translated = translate_ja_master(
-                master, invoke=invoke, hermes_settings=hermes_settings,
+                master, invoke=invoke, codex_settings=codex_settings,
                 staging_root=staging_root, claim_token=claim_token,
                 semantic_policy=semantic_policy, reuse_only=reuse_only,
                 targeted_evidence_by_cue=translation_evidence,
+                bounded_translation_requests=bounded_translation_requests,
                 targeted_evidence_sha256=(targeted_evidence.linkage_sha256
                                           if translation_evidence else None),
             )
@@ -5791,9 +6443,10 @@ def run_v2d_pipeline(
                 raise V2DHold("TARGETED_ASR_STILL_REQUIRED_AFTER_ONE_SUPPLEMENTAL_PASS")
         review = run_targeted_review(
             master, package, translated, invoke=invoke,
-            hermes_settings=hermes_settings, staging_root=staging_root,
+            codex_settings=codex_settings, staging_root=staging_root,
             reuse_only=reuse_only,
             extra_target_cue_ids=extra_review_cue_ids,
+            targeted_review_evidence=late_review_projection,
             allow_limited_json_recovery=allow_limited_json_recovery,
             reuse_verified_review_baseline=reuse_verified_review_baseline,
             vad_evidence_runner=vad_evidence_runner,
@@ -5813,7 +6466,7 @@ def run_v2d_pipeline(
         master_raw = _master_artifact_bytes(master)
         if budget is not None:
             budget.require_time(reason="WALL_TIME_LIMIT_BEFORE_FINAL_OUTPUT")
-        settings_evidence = hermes_settings.evidence()
+        settings_evidence = codex_settings.evidence()
         native_attempts = getattr(executor_owner, "_verified_attempts", ())
         verified_attempts = []
         for item in tuple(native_attempts)[verified_before:]:
@@ -5831,7 +6484,7 @@ def run_v2d_pipeline(
                 "returncode": item.get("returncode"),
                 "timeout_observed": item.get("timeout_reason") is not None,
                 "tools_count": item.get("tools_count"),
-                "hermes_execution_settings": item.get("hermes_execution_settings"),
+                "codex_execution_settings": item.get("codex_execution_settings"),
             })
         is_private_provisional = bool(
             private_provisional_completion and (
@@ -5927,7 +6580,7 @@ def run_v2d_pipeline(
             "whisper_diagnostic_summary": review.whisper_diagnostic_summary,
             "review_execution_session_id": review.final.review_execution_session_id,
             "targeted_review_cue_count": len(review.targeted_cue_ids),
-            "hermes_settings_resolved_for_unstarted_stages": settings_evidence,
+            "codex_settings_resolved_for_unstarted_stages": settings_evidence,
             "verified_native_attempts": verified_attempts,
             "semantic_batches": [{
                 "batch_id": item.batch_id,
@@ -5977,7 +6630,7 @@ def run_v2d_pipeline(
         hashes = tuple((name, _sha(raw)) for name, raw in zip(output_names, payloads, strict=True))
         return V2DPipelineResult(
             result_state, None, master, package, translated, review, hashes,
-            0 if budget is None else budget.hermes_attempts,
+            0 if budget is None else budget.codex_attempts,
             0 if budget is None else budget.targeted_asr_requests,
             0.0 if budget is None else round(budget.elapsed(), 6),
             0 if budget is None else budget.gpu_diagnostic_requests,
@@ -5986,7 +6639,7 @@ def run_v2d_pipeline(
     except V2DLimitStop as stop:
         return V2DPipelineResult(
             "LIMIT_STOP", str(stop), None, None, None, None, (),
-            0 if budget is None else budget.hermes_attempts,
+            0 if budget is None else budget.codex_attempts,
             0 if budget is None else budget.targeted_asr_requests,
             0.0 if budget is None else round(budget.elapsed(), 6),
             0 if budget is None else budget.gpu_diagnostic_requests,
@@ -5995,7 +6648,7 @@ def run_v2d_pipeline(
     except V2DHold as hold:
         return V2DPipelineResult(
             "HOLD", str(hold), None, None, None, None, (),
-            0 if budget is None else budget.hermes_attempts,
+            0 if budget is None else budget.codex_attempts,
             0 if budget is None else budget.targeted_asr_requests,
             0.0 if budget is None else round(budget.elapsed(), 6),
             0 if budget is None else budget.gpu_diagnostic_requests,

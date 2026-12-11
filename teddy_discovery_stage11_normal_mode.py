@@ -1,7 +1,7 @@
 """Unattended external-JA Normal Mode using existing Stage11 boundaries.
 
 No supplemental candidate can enter playback. Stage12 alone publishes. Native
-Hermes runs in a fresh isolated profile with the previously proven zero-tool
+Codex runs in a fresh isolated profile with the previously proven zero-tool
 configuration; deterministic package IDs are independent of native runtime IDs.
 """
 from __future__ import annotations
@@ -27,7 +27,6 @@ from teddy_discovery_alignment import (
     MAX_AFFINE_CONSENSUS_DUAL_NEW_SLOPES,
     MAX_AFFINE_CONSENSUS_SLOPE_CACHE_ENTRIES,
 )
-from teddy_discovery_stage11_deployment import SSHRemoteHermesBridge, Stage11DeploymentTransportError
 from teddy_discovery_asr import ASRError
 from teddy_discovery_stage11_live_adapters import _align_external_payload
 from teddy_discovery_stateful_boundary import (
@@ -42,16 +41,17 @@ from teddy_discovery_stateful_translator import (
     serialize_stateful_package, serialize_stateful_model_input, serialize_stateful_result,
     parse_stateful_result, stateful_session_id_for_package,
     bind_stateful_model_input_generation_key,
-    STATEFUL_TRANSLATOR_EXECUTABLE,
 )
-from teddy_discovery_stage11_hermes_profile import (
-    HermesExecutionSettings,
-    HermesProfileSettingsError,
-    STAGE11_HERMES_PROFILE_DIR,
-    STAGE11_HERMES_TIMEOUT_ENV,
-    legacy_receipt_matches,
-    validate_settings_evidence,
+from teddy_discovery_stage11_codex_profile import (
+    CodexExecutionSettings,
+    CodexProfileSettingsError,
+    codex_receipt_matches,
+    stage11_codex_settings,
+    validate_codex_cli_receipt,
+    validate_codex_settings_evidence,
 )
+from teddy_discovery_codex_cli import CodexCLIError, invoke as invoke_codex_cli
+
 from teddy_discovery_mozzi_backend import (
     MOZZI_BACKEND_ID,
     MOZZI_PROFILE_AUTHORITY,
@@ -67,7 +67,7 @@ from teddy_discovery_subtitle_external import ExternalSubtitlePayload
 from teddy_discovery_subtitle_source_quality import classify_source_document, OMIT_METADATA
 from teddy_discovery_subtitle_text import SubtitleCue, MAX_SUBTITLE_BYTES
 
-PROOF_NAME = 'normal-mode-proof-v1.json'
+PROOF_NAME = 'normal-mode-proof-v2.json'
 SOURCE_NAME = 'normal-mode-source-v1.json'
 DUAL_BUDGET_PROVENANCE = {
     'mode': 'isolated-dual-fit-v1',
@@ -79,29 +79,44 @@ USER_INTERVENTION = 0
 AUTO_INSERT = False
 MAX_NATIVE_PROMPT_BYTES = 128000
 MAX_VALIDATION_ATTEMPTS = 2  # Existing native semantic validation retry bound.
-NATIVE_ABSOLUTE_TIMEOUT = 3600
-NATIVE_INACTIVITY_TIMEOUT = 600
-NATIVE_SETTINGS_FILENAME = 'stage11-hermes-execution-settings-v1.json'
+NATIVE_ABSOLUTE_TIMEOUT = 30
+NATIVE_INACTIVITY_TIMEOUT = 30
+NATIVE_SETTINGS_FILENAME = 'stage11-codex-execution-settings-v1.json'
 MOZZI_BINDING_FILENAME = 'stage11-mozzi-execution-binding-v1.json'
 TIRITH_WARNING = ('  ⚠ tirith security scanner enabled but not available '
                   '— command scanning will use pattern matching only\r\n').encode()
 # Byte-identical to the previously verified canary277 tool-free profile. No auth.
-NATIVE_CONFIG_BASE = {"agent":{"disabled_toolsets":["all","memory"],"environment_probe":False,
-    "intent_ack_continuation":False,"tool_use_enforcement":False},
-    "compression":{"enabled":False},"context":{"engine":"compressor"},
-    "display":{"interface":"cli","streaming":False},"fallback_providers":[],"mcp_servers":{},
-    "memory":{"memory_enabled":False,"provider":"","user_profile_enabled":False},
-    "model":{},
-    "platform_toolsets":{"cli":[]},"plugins":{"enabled":[]},"terminal":{"cwd":".","env_type":"local"}}
+class CodexOutputValidationExhausted(controller.Stage11ControllerValidationError):
+    """Both bounded Codex responses failed the Stage11 output contract."""
+    code = "CODEX_OUTPUT_INVALID"
 
 
-def native_config_for(settings):
-    if type(settings) is not HermesExecutionSettings:
-        raise HermesProfileSettingsError("resolved Stage11 Hermes settings are required")
-    config = json.loads(wire(NATIVE_CONFIG_BASE))
-    config['agent']['reasoning_effort'] = settings.reasoning_effort
-    config['model'] = {'default': settings.model, 'provider': settings.provider}
-    return config
+class CodexPolicyRefusal(controller.Stage11ControllerValidationError):
+    """Codex declined a request instead of returning the contracted output."""
+    code = "CODEX_POLICY_REFUSAL"
+
+
+class CodexFileOperationUnavailable(controller.Stage11ControllerValidationError):
+    """Codex answered with a file capability error instead of structured output."""
+    code = "CODEX_FILE_OPERATION_UNAVAILABLE"
+
+
+def _codex_decline_reason(raw):
+    if type(raw) is not bytes or not 0 < len(raw) <= 4096:
+        return None
+    text = raw.decode("utf-8", errors="replace").strip().casefold()
+    text = text.replace("’", "'").replace("‘", "'")
+    if not text.startswith(("i can't", "i cannot", "i am unable", "i'm unable", "i'm sorry", "i am sorry")):
+        return None
+    if not any(term in text[:1024] for term in ("can't", "cannot", "unable", "not able")):
+        return None
+    file_operation = re.search(r"\b(?:file operations?|read files?|write files?|write to|filesystem)\b", text)
+    capability_limit = re.search(
+        r"\b(?:read[ -]only|(?:tools?|shell) (?:are |is )?(?:unavailable|disabled))\b", text,
+    )
+    if file_operation and capability_limit:
+        return CodexFileOperationUnavailable
+    return CodexPolicyRefusal
 
 
 def wire(value):
@@ -117,220 +132,37 @@ def store(path, raw):
 
 
 def _settings_object_from_evidence(value):
-    evidence = validate_settings_evidence(value)
-    values = evidence['profile_values']
-    return HermesExecutionSettings(
-        profile_name=evidence['profile_name'],
-        provider=values['provider'], model=values['model'],
-        reasoning_effort=values['reasoning_effort'],
-        hermes_version=evidence['hermes_version'],
-        config_sha256=evidence['profile_config_sha256'],
-        timeout_env_supported=tuple(evidence['timeout_environment_supported']),
-    )
+    evidence = dict(validate_codex_settings_evidence(value))
+    evidence["tools_disabled"] = tuple(evidence["tools_disabled"])
+    return CodexExecutionSettings(**evidence)
 
 
-# Reuses the established fresh chat -Q/stdout transport and isolated config/auth
-# lifecycle. Unlike the obsolete UUID --resume path, no session DB is preminted.
-REMOTE_NATIVE = r'''
-import base64, hashlib, json, os, selectors, signal, subprocess, sys, time
-from pathlib import Path
-req=json.load(sys.stdin)
-root=Path(req['root']); root.mkdir(mode=0o700)
-profile=root/'profiles'/'subtitle-translator'; profile.mkdir(parents=True,mode=0o700)
-task=root/'work'; task.mkdir(mode=0o700)
-for p in (root,profile):
-    (p/'.no-bundled-skills').write_text(''); (p/'skills').mkdir(mode=0o500)
-source=Path(req['source_profile']); copied=False
-for src,dst in ((source.parent.parent,root),(source,profile)):
-    p=src/'auth.json'
-    if p.exists():
-        assert p.is_file() and not p.is_symlink()
-        fd=os.open(dst/'auth.json',os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
-        with os.fdopen(fd,'wb') as f: f.write(p.read_bytes())
-        copied=True
-assert copied,'Hermes authentication unavailable'
-(profile/'config.yaml').write_bytes(base64.b64decode(req['config']))
-prompt=base64.b64decode(req['prompt']); assert len(prompt)<=128000
-(task/'prompt.txt').write_bytes(prompt)
-os.umask(0o077)
-env={'HOME':str(Path.home()),'PATH':'/home/teddy/.hermes/hermes-agent/venv/bin:/usr/local/bin:/usr/bin:/bin',
-     'LANG':'C.UTF-8','HERMES_HOME':str(root),'PYTHONDONTWRITEBYTECODE':'1'}
-base=[req['executable'],'--profile','subtitle-translator']
-check=subprocess.run(base+['prompt-size','--json'],cwd=task,env=env,capture_output=True,timeout=30)
-(task/'tools-check.stdout').write_bytes(check.stdout); (task/'tools-check.stderr').write_bytes(check.stderr)
-assert check.returncode==0 and json.loads(check.stdout)['tools']['count']==0,'native tools must be zero'
-command=base+['chat','-Q','--ignore-rules','--provider',req['provider'],'--model',req['model'],
-              '--reasoning',req['reasoning'],'--max-turns','1','-q',prompt.decode()]
-model_env=dict(env); model_env.update(req['timeout_env'])
-assert model_env['HERMES_API_CALL_STALE_TIMEOUT']=='480'
-assert model_env['HERMES_CODEX_TTFB_TIMEOUT_SECONDS']=='300'
-assert model_env['HERMES_CODEX_TTFB_MAX_SECONDS']=='300'
-assert model_env['HERMES_CODEX_EVENT_STALE_TIMEOUT_SECONDS']=='300'
-v2d_guard=req.get('v2d_guard',False)
-if type(v2d_guard) is not bool:
-    raise ValueError('invalid V2-D native guard option')
-if v2d_guard:
-    # Remote owner survives loss of the CT108 SSH forwarding parent.
-    parent_pid=os.getpid()
-    read_fd,write_fd=os.pipe()
-    supervisor_pid=os.fork()
-    if supervisor_pid:
-        os.close(write_fd)
-        parts=[]; count=0
-        try:
-            while True:
-                piece=os.read(read_fd,65536)
-                if not piece: break
-                count+=len(piece)
-                if count>40*1024*1024:
-                    raise RuntimeError('supervisor response too large')
-                parts.append(piece)
-        finally:
-            os.close(read_fd)
-        _,status=os.waitpid(supervisor_pid,0)
-        if not os.WIFEXITED(status) or os.WEXITSTATUS(status)!=0 or not parts:
-            raise RuntimeError('native remote supervisor failed')
-        sys.stdout.buffer.write(b''.join(parts))
-        sys.stdout.buffer.flush()
-        raise SystemExit(0)
-    os.close(read_fd)
-    os.setsid()
-    null_fd=os.open(os.devnull,os.O_RDWR)
-    for fd in (0,1,2): os.dup2(null_fd,fd)
-    if null_fd>2: os.close(null_fd)
-    proc=None
-    try:
-        if os.getppid()!=parent_pid:
-            raise RuntimeError('forwarding parent already lost')
-        started=time.monotonic(); last=started; reason=None
-        proc=subprocess.Popen(command,cwd=task,env=model_env,
-            stdout=subprocess.PIPE,stderr=subprocess.PIPE,start_new_session=True)
-        streams={'stdout':bytearray(),'stderr':bytearray()}
-        selector=selectors.DefaultSelector()
-        for name,s in (('stdout',proc.stdout),('stderr',proc.stderr)):
-            os.set_blocking(s.fileno(),False); selector.register(s,selectors.EVENT_READ,name)
-        # Keep the leader unreaped so its PID cannot be reused before group cleanup.
-        while selector.get_map() or os.waitid(
-                os.P_PID,proc.pid,os.WEXITED|os.WNOHANG|os.WNOWAIT) is None:
-            now=time.monotonic()
-            if os.getppid()!=parent_pid:
-                reason='REMOTE_PARENT_LOST'; break
-            if now-started>=3600 or now-last>=600:
-                reason='ABSOLUTE_TIMEOUT' if now-started>=3600 else 'INACTIVITY_TIMEOUT'
-                break
-            for key,_ in selector.select(timeout=0.1):
-                chunk=os.read(key.fileobj.fileno(),65536)
-                if not chunk: selector.unregister(key.fileobj)
-                else:
-                    streams[key.data].extend(chunk); last=time.monotonic()
-                    if sum(map(len,streams.values()))>16*1024*1024:
-                        reason='OUTPUT_LIMIT'; break
-            if reason: break
-        if reason:
-            try: os.killpg(proc.pid,signal.SIGTERM)
-            except ProcessLookupError: pass
-            # Give the whole group its grace period, even if the leader exits first.
-            time.sleep(5)
-            try: os.killpg(proc.pid,signal.SIGKILL)
-            except ProcessLookupError: pass
-        rc=proc.wait(timeout=5)
-        proc=None
-        for name,b in streams.items(): (task/(name+'.log')).write_bytes(b)
-        assert hashlib.sha256((task/'prompt.txt').read_bytes()).hexdigest()==req['prompt_sha256']
-        for p in (root,profile): assert not any((p/'skills').iterdir())
-        response=json.dumps({'stdout':base64.b64encode(streams['stdout']).decode(),
-            'stderr':base64.b64encode(streams['stderr']).decode(),'returncode':rc,
-            'timeout_reason':reason,'tools_count':0,'elapsed_seconds':time.monotonic()-started,
-            'timeout_env':req['timeout_env'],'remote_root':str(root)}).encode('ascii')
-        while response:
-            response=response[os.write(write_fd,response):]
-    except BaseException:
-        if proc is not None:
-            try: os.killpg(proc.pid,signal.SIGKILL)
-            except ProcessLookupError: pass
-            try: proc.wait(timeout=5)
-            except (subprocess.TimeoutExpired,OSError): pass
-        os._exit(1)
-    finally:
-        os.close(write_fd)
-    os._exit(0)
-else:
-    started=time.monotonic(); last=started; reason=None
-    proc=subprocess.Popen(command,cwd=task,env=model_env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,start_new_session=True)
-    streams={'stdout':bytearray(),'stderr':bytearray()}
-    selector=selectors.DefaultSelector()
-    for name,s in (('stdout',proc.stdout),('stderr',proc.stderr)):
-        os.set_blocking(s.fileno(),False); selector.register(s,selectors.EVENT_READ,name)
-    while selector.get_map() or proc.poll() is None:
-        now=time.monotonic()
-        if now-started>=3600 or now-last>=600:
-            reason='ABSOLUTE_TIMEOUT' if now-started>=3600 else 'INACTIVITY_TIMEOUT'; break
-        for key,_ in selector.select(timeout=1):
-            chunk=os.read(key.fileobj.fileno(),65536)
-            if not chunk: selector.unregister(key.fileobj)
-            else:
-                streams[key.data].extend(chunk); last=time.monotonic()
-                if sum(map(len,streams.values()))>16*1024*1024: reason='OUTPUT_LIMIT'; break
-        if reason: break
-    if reason:
-        os.killpg(proc.pid,signal.SIGTERM)
-        try: proc.wait(timeout=5)
-        except subprocess.TimeoutExpired: os.killpg(proc.pid,signal.SIGKILL); proc.wait(timeout=5)
-    rc=proc.wait(timeout=5)
-    for name,b in streams.items(): (task/(name+'.log')).write_bytes(b)
-    assert hashlib.sha256((task/'prompt.txt').read_bytes()).hexdigest()==req['prompt_sha256']
-    for p in (root,profile): assert not any((p/'skills').iterdir())
-    print(json.dumps({'stdout':base64.b64encode(streams['stdout']).decode(),
-        'stderr':base64.b64encode(streams['stderr']).decode(),'returncode':rc,
-        'timeout_reason':reason,'tools_count':0,'elapsed_seconds':time.monotonic()-started,
-        'timeout_env':req['timeout_env'],'remote_root':str(root)}))
-'''
-
-
-def _bind_staging_hermes_settings(directory, settings):
-    """Bind first-pass attempts to their own immutable settings snapshot."""
-    if type(settings) is not HermesExecutionSettings:
+def _bind_staging_codex_settings(directory, settings):
+    if type(settings) is not CodexExecutionSettings:
         raise controller.Stage11ControllerValidationError(
-            'resolved Stage11 Hermes settings are required')
+            "pinned Stage11 Codex CLI settings are required")
     mozzi_path = directory / MOZZI_BINDING_FILENAME
     if mozzi_path.exists() or mozzi_path.is_symlink():
         raise controller.Stage11ControllerArtifactError(
-            'CT120 staging directory conflicts with CT121 Mozzi execution binding')
+            "Codex and CT121 Mozzi evidence cannot share a staging directory")
     path = directory / NATIVE_SETTINGS_FILENAME
     expected = wire(settings.evidence())
-    exists = path.exists() or path.is_symlink()
-    if exists:
+    if path.exists() or path.is_symlink():
         try:
             persisted = json.loads(controller._read_private_file(path, max_bytes=65536))
-            validate_settings_evidence(persisted)
+            validate_codex_settings_evidence(persisted)
         except Exception as error:
             raise controller.Stage11ControllerArtifactError(
-                'staged Hermes settings binding is invalid') from error
-        bound_settings = _settings_object_from_evidence(persisted)
-    else:
-        bound_settings = settings
-
-    receipt_paths = sorted(directory.glob('*-attempt-*.receipt.json'))
-    has_other_artifacts = any(
-        item.name != NATIVE_SETTINGS_FILENAME for item in directory.iterdir())
-    if not exists and has_other_artifacts:
+                "staged Codex settings binding is invalid") from error
+        if wire(persisted) != expected:
+            raise controller.Stage11ControllerArtifactError(
+                "staged Codex settings differ from the pinned policy")
+        return persisted
+    if any(directory.iterdir()):
         raise controller.Stage11ControllerArtifactError(
-            'existing first-pass artifacts have no settings binding')
-    for receipt_path in receipt_paths:
-        try:
-            receipt = json.loads(controller._read_private_file(
-                receipt_path, max_bytes=1024 * 1024))
-        except Exception as error:
-            raise controller.Stage11ControllerArtifactError(
-                'staged Hermes attempt receipt is invalid') from error
-        if not legacy_receipt_matches(receipt, bound_settings):
-            raise controller.Stage11ControllerArtifactError(
-                'first-pass attempt differs from its bound profile settings')
-
-    if not exists:
-        store(path, expected)
-        return settings.evidence()
-    return bound_settings.evidence()
+            "existing first-pass artifacts lack a Codex settings binding")
+    store(path, expected)
+    return settings.evidence()
 
 
 def native_prompt(query, package, *, part_ids=None):
@@ -363,9 +195,9 @@ def _validate_mozzi_receipt_provenance(receipt, *, expected_identity, expected_p
     """Verify a CT121 Mozzi receipt and reject CT120 or inconsistent profile receipts."""
     if type(receipt) is not dict:
         raise controller.Stage11ControllerArtifactError('CT121 Mozzi receipt is invalid')
-    if 'hermes_execution_settings' in receipt:
+    if 'codex_execution_settings' in receipt:
         raise controller.Stage11ControllerArtifactError(
-            'CT120 Hermes execution settings receipt cannot be reused by CT121 Mozzi')
+            'CT120 Codex execution settings receipt cannot be reused by CT121 Mozzi')
     for key in ('backend', 'target_server', 'target_host', 'transport', 'profile', 'profile_authority'):
         if receipt.get(key) != expected_identity[key]:
             raise controller.Stage11ControllerArtifactError(
@@ -392,7 +224,7 @@ def _bind_staging_mozzi_binding(directory, mozzi_backend):
     ct120_path = directory / NATIVE_SETTINGS_FILENAME
     if ct120_path.exists() or ct120_path.is_symlink():
         raise controller.Stage11ControllerArtifactError(
-            'CT121 Mozzi cannot reuse a CT120 Hermes staging directory')
+            'CT121 Mozzi cannot reuse a CT120 Codex staging directory')
     expected_identity = mozzi_backend.backend_identity()
     path = directory / MOZZI_BINDING_FILENAME
     exists = path.exists() or path.is_symlink()
@@ -442,22 +274,26 @@ def _bind_staging_mozzi_binding(directory, mozzi_backend):
 
 class NativeNormalFirstPass:
     def __init__(self, bridge=None, *, mozzi_backend=None):
-        if mozzi_backend is not None and bridge is not None:
+        if mozzi_backend is not None:
             raise controller.Stage11ControllerValidationError(
-                'NativeNormalFirstPass cannot mix CT120 bridge and CT121 Mozzi backend')
-        if mozzi_backend is not None and not isinstance(mozzi_backend, MozziSubtitleBackend):
+                "CT121 local model backends are disabled; Stage11 uses Codex CLI")
+        if bridge is not None:
             raise controller.Stage11ControllerValidationError(
-                'mozzi_backend must be a MozziSubtitleBackend')
-        self.bridge = bridge
+                "CT120/Hermes bridges are disabled for the Stage11 Codex path")
+        self.bridge = None
         self.mozzi_backend = mozzi_backend
         self.is_mozzi_backend = mozzi_backend is not None
         self._verified_attempts = []
+        self._codex_attempt_reserver = None
         self._mozzi_profile_evidence = None
         self._mozzi_has_observed_evidence = False
 
-    def _invoke_mozzi(self, prompt, directory, label, validator, *, hermes_settings=None,
+    def _invoke_mozzi(self, prompt, directory, label, validator, *, codex_settings=None,
                       reuse_only=False):
-        if hermes_settings is not None:
+        raise controller.Stage11ControllerValidationError(
+            "local LLM backend is disabled; Stage11 uses Codex CLI"
+        )
+        if codex_settings is not None:
             raise controller.Stage11ControllerValidationError(
                 'CT121 Mozzi backend forbids caller-supplied model/profile overrides')
         if type(reuse_only) is not bool:
@@ -489,7 +325,7 @@ class NativeNormalFirstPass:
                 try:
                     stdout, stderr, receipt = self.mozzi_backend.run_native_candidate(prompt)
                 except MozziSubtitleBackendError as error:
-                    raise Stage11DeploymentTransportError(str(error)) from error
+                    raise controller.Stage11ControllerError(str(error)) from error
                 store(prefix.with_suffix('.stdout'), stdout)
                 if stderr != b'':
                     raise controller.Stage11ControllerArtifactError(
@@ -558,127 +394,163 @@ class NativeNormalFirstPass:
                         'backend': MOZZI_BACKEND_ID}))
         raise controller.Stage11ControllerValidationError('bounded native output validation retries exhausted') from last_error
 
-    def invoke(self, prompt, directory, label, validator, *, hermes_settings=None,
-               reuse_only=False):
+    def invoke(self, prompt, directory, label, validator, *,
+               codex_settings=None, reuse_only=False):
         if self.is_mozzi_backend:
             return self._invoke_mozzi(
                 prompt, directory, label, validator,
-                hermes_settings=hermes_settings, reuse_only=reuse_only,
+                codex_settings=None, reuse_only=reuse_only,
             )
-        if type(hermes_settings) is not HermesExecutionSettings:
+        if type(codex_settings) is not CodexExecutionSettings:
             raise controller.Stage11ControllerValidationError(
-                'resolved Stage11 Hermes settings are required')
+                "pinned Stage11 Codex CLI settings are required")
         if type(reuse_only) is not bool:
             raise controller.Stage11ControllerValidationError(
-                'first-pass reuse mode is invalid')
+                "first-pass reuse mode is invalid")
         if len(prompt) > MAX_NATIVE_PROMPT_BYTES:
-            raise controller.Stage11ControllerValidationError('native prompt exceeds established byte bound')
+            raise controller.Stage11ControllerValidationError(
+                "native prompt exceeds established byte bound")
         last_error = None
         for attempt in range(1, MAX_VALIDATION_ATTEMPTS + 1):
-            prefix = directory / f'{label}-attempt-{attempt}'
-            receipt_path = prefix.with_suffix('.receipt.json')
-            prompt_path = prefix.with_suffix('.prompt.txt')
-            if receipt_path.exists():
-                receipt_raw = controller._read_private_file(receipt_path,max_bytes=1024*1024)
+            prefix = directory / f"{label}-attempt-{attempt}"
+            receipt_path = prefix.with_suffix(".receipt.json")
+            prompt_path = prefix.with_suffix(".prompt.txt")
+            stdout_path = prefix.with_suffix(".stdout")
+            stderr_path = prefix.with_suffix(".stderr")
+            if receipt_path.exists() or receipt_path.is_symlink():
+                if not receipt_path.exists() or receipt_path.is_symlink():
+                    raise controller.Stage11ControllerArtifactError(
+                        "Codex execution receipt path is invalid")
+                receipt_raw = controller._read_private_file(
+                    receipt_path, max_bytes=1024 * 1024)
                 receipt = json.loads(receipt_raw)
                 stored_prompt = controller._read_private_file(
                     prompt_path, max_bytes=MAX_NATIVE_PROMPT_BYTES)
                 if stored_prompt != prompt:
                     raise controller.Stage11ControllerArtifactError(
-                        'native receipt is detached from its stored prompt')
-                stdout = controller._read_private_file(prefix.with_suffix('.stdout'),max_bytes=16*1024*1024)
-                stderr = controller._read_private_file(prefix.with_suffix('.stderr'),max_bytes=16*1024*1024)
+                        "Codex receipt is detached from its stored prompt")
+                stdout = controller._read_private_file(
+                    stdout_path, max_bytes=16 * 1024 * 1024)
+                stderr = controller._read_private_file(
+                    stderr_path, max_bytes=16 * 1024 * 1024)
             else:
                 if reuse_only:
                     raise controller.Stage11ControllerArtifactError(
-                        'completed first-pass output lacks an execution receipt')
-                request = {'root':'/tmp/stage11-normal-hermes-'+uuid.uuid4().hex,
-                    'source_profile':STAGE11_HERMES_PROFILE_DIR,
-                    'config':base64.b64encode(wire(native_config_for(hermes_settings))).decode(),
-                    'prompt':base64.b64encode(prompt).decode(),'prompt_sha256':sha(prompt),
-                    'executable':STATEFUL_TRANSLATOR_EXECUTABLE,
-                    'provider':hermes_settings.provider,
-                    'model':hermes_settings.model,
-                    'reasoning':hermes_settings.reasoning_effort,
-                    'timeout_env':dict(STAGE11_HERMES_TIMEOUT_ENV),
-                    'v2d_guard':bool(getattr(self,'_v2d_remote_guard',False))}
-                store(prompt_path,prompt)
-                raw = self.bridge._python(REMOTE_NATIVE,input_payload=wire(request),capture=True,timeout=NATIVE_ABSOLUTE_TIMEOUT+90)
-                receipt=json.loads(raw)
-                stdout=base64.b64decode(receipt.pop('stdout'),validate=True)
-                stderr=base64.b64decode(receipt.pop('stderr'),validate=True)
-                applied_timeout_env=receipt.pop('timeout_env',None)
-                store(prefix.with_suffix('.stdout'),stdout or b'\n')
-                store(prefix.with_suffix('.stderr'),stderr or b'\n')
-                runtime=re.findall(rb'^session_id: (\d{8}_\d{6}_[a-f0-9]{6})\s*$',stderr,re.M)
-                receipt.update(prompt_sha256=sha(prompt),stdout_sha256=sha(stdout),stderr_sha256=sha(stderr),
-                    runtime_session_id=runtime[0].decode() if len(runtime)==1 else None,
-                    provider=hermes_settings.provider,model=hermes_settings.model,
-                    reasoning=hermes_settings.reasoning_effort,attempt=attempt,
-                    hermes_execution_settings=hermes_settings.evidence(),
-                    timeout_environment_applied=applied_timeout_env)
+                        "completed first-pass output lacks a Codex receipt")
+                request_id = sha(wire({
+                    "label": label,
+                    "attempt": attempt,
+                    "prompt_sha256": sha(prompt),
+                    "codex_execution_settings": codex_settings.evidence(),
+                }))
+                store(prompt_path, prompt)
+                try:
+                    reserve_attempt = self._codex_attempt_reserver
+                    if callable(reserve_attempt):
+                        reserve_attempt(codex_settings.timeout_seconds)
+                    execution = invoke_codex_cli(
+                        prompt, stage=label, request_id=request_id,
+                        timeout_seconds=codex_settings.timeout_seconds,
+                    )
+                except CodexCLIError as error:
+                    raise controller.Stage11ControllerError(
+                        "Stage11 Codex CLI request failed: " + error.code
+                    ) from error
+                stdout = execution.output
+                stderr = b"\n"
+                cli_receipt = dict(execution.receipt)
+                validate_codex_cli_receipt(
+                    cli_receipt, request_id=request_id, stage=label,
+                    prompt_sha256=sha(prompt), result_sha256=sha(stdout),
+                    timeout_seconds=codex_settings.timeout_seconds,
+                )
+                receipt = {
+                    "schema_version": 2, "label": label,
+                    "attempt": attempt, "request_id": request_id,
+                    "prompt_sha256": sha(prompt),
+                    "stdout_sha256": sha(stdout),
+                    "stderr_sha256": sha(stderr),
+                    "codex_execution_settings": codex_settings.evidence(),
+                    "codex_cli_receipt": cli_receipt,
+                    "runtime_session_id": None, "returncode": 0,
+                    "timeout_reason": None, "tools_count": 0,
+                }
+                store(stdout_path, stdout)
+                store(stderr_path, stderr)
                 receipt_raw = wire(receipt)
-                store(receipt_path,receipt_raw)
-            if receipt['prompt_sha256']!=sha(prompt) or receipt['stdout_sha256']!=sha(stdout):
-                raise controller.Stage11ControllerArtifactError('native receipt detached from prompt/output')
-            if receipt.get('stderr_sha256') != sha(stderr):
+                store(receipt_path, receipt_raw)
+
+            expected_fields = {
+                "schema_version", "label", "attempt", "request_id",
+                "prompt_sha256", "stdout_sha256", "stderr_sha256",
+                "codex_execution_settings", "codex_cli_receipt",
+                "runtime_session_id", "returncode", "timeout_reason",
+                "tools_count",
+            }
+            if type(receipt) is not dict or set(receipt) != expected_fields:
                 raise controller.Stage11ControllerArtifactError(
-                    'native receipt detached from execution diagnostics')
-            runtime_ids = re.findall(
-                rb'^session_id: (\d{8}_\d{6}_[a-f0-9]{6})\s*$', stderr, re.M)
-            runtime_matches = (
-                len(runtime_ids) == 1
-                and receipt.get('runtime_session_id') == runtime_ids[0].decode())
-            runtime_failed_without_session = (
-                receipt.get('returncode') != 0
-                and len(runtime_ids) == 0
-                and receipt.get('runtime_session_id') is None)
-            if (type(receipt.get('attempt')) is not int
-                    or receipt['attempt'] != attempt
-                    or not (runtime_matches or runtime_failed_without_session)):
+                    "Codex execution receipt fields differ")
+            if (receipt["schema_version"] != 2
+                    or receipt["label"] != label
+                    or receipt["attempt"] != attempt
+                    or receipt["prompt_sha256"] != sha(prompt)
+                    or receipt["stdout_sha256"] != sha(stdout)
+                    or receipt["stderr_sha256"] != sha(stderr)
+                    or receipt["codex_execution_settings"] != codex_settings.evidence()):
                 raise controller.Stage11ControllerArtifactError(
-                    'native receipt execution identity differs')
-            if not legacy_receipt_matches(receipt, hermes_settings):
-                raise controller.Stage11ControllerArtifactError('native Hermes execution settings differ')
-            if ('timeout_environment_applied' in receipt
-                    and receipt['timeout_environment_applied'] != dict(STAGE11_HERMES_TIMEOUT_ENV)):
-                raise controller.Stage11ControllerArtifactError('native Hermes timeout environment differs')
+                    "Codex execution receipt identity differs")
+            try:
+                validate_codex_cli_receipt(
+                    receipt["codex_cli_receipt"],
+                    request_id=receipt["request_id"], stage=label,
+                    prompt_sha256=receipt["prompt_sha256"],
+                    result_sha256=receipt["stdout_sha256"],
+                    timeout_seconds=codex_settings.timeout_seconds,
+                )
+            except CodexProfileSettingsError as error:
+                raise controller.Stage11ControllerArtifactError(
+                    "Codex CLI execution provenance is invalid") from error
+            if not codex_receipt_matches(receipt, codex_settings):
+                raise controller.Stage11ControllerArtifactError(
+                    "Codex CLI execution evidence differs")
             self._verified_attempts.append({
-                'label': label,
-                'attempt': receipt.get('attempt'),
-                'receipt_sha256': sha(receipt_raw),
-                'prompt_sha256': receipt['prompt_sha256'],
-                'stdout_sha256': receipt['stdout_sha256'],
-                'stderr_sha256': receipt['stderr_sha256'],
-                'runtime_session_id_sha256': (
-                    sha(receipt['runtime_session_id'].encode())
-                    if type(receipt.get('runtime_session_id')) is str else None),
-                'returncode': receipt.get('returncode'),
-                'timeout_reason': receipt.get('timeout_reason'),
-                'tools_count': receipt.get('tools_count'),
+                "label": label, "attempt": attempt,
+                "receipt_sha256": sha(receipt_raw),
+                "prompt_sha256": receipt["prompt_sha256"],
+                "stdout_sha256": receipt["stdout_sha256"],
+                "stderr_sha256": receipt["stderr_sha256"],
+                "runtime_session_id_sha256": None,
+                "returncode": 0, "timeout_reason": None,
+                "tools_count": 0,
             })
-            if receipt['returncode']!=0 or receipt['timeout_reason'] is not None:
-                raise controller.Stage11ControllerError('native Hermes execution failed: '+str(receipt['timeout_reason'] or receipt['returncode']))
-            if receipt['tools_count']!=0 or receipt['runtime_session_id'] is None:
-                raise controller.Stage11ControllerArtifactError('native execution provenance invalid')
-            clean=stdout[len(TIRITH_WARNING):] if stdout.startswith(TIRITH_WARNING) else stdout
+            clean = stdout[len(TIRITH_WARNING):] if stdout.startswith(TIRITH_WARNING) else stdout
             try:
                 return validator(clean)
             except ValueError as error:
-                last_error=error
+                decline = _codex_decline_reason(clean)
+                if decline is CodexFileOperationUnavailable:
+                    raise decline("Codex could not perform a file operation in its isolated session") from error
+                if decline is CodexPolicyRefusal:
+                    raise decline("Codex returned a refusal instead of structured output") from error
+                last_error = error
                 if not reuse_only:
-                    store(prefix.with_suffix('.validation-error.json'),wire({'error_type':type(error).__name__,
-                        'reason':str(error),'attempt':attempt,'user_intervention':0}))
-        raise controller.Stage11ControllerValidationError('bounded native output validation retries exhausted') from last_error
+                    store(prefix.with_suffix(".validation-error.json"), wire({
+                        "error_type": type(error).__name__,
+                        "reason": str(error),
+                        "attempt": attempt,
+                        "user_intervention": 0,
+                    }))
+        raise CodexOutputValidationExhausted(
+            "bounded Codex output validation retries exhausted") from last_error
 
     def __call__(self, package, *, route, staging_root, boundary_evidence,
-                 hermes_settings=None, resume_only=False, **unused):
-        if not self.is_mozzi_backend and type(hermes_settings) is not HermesExecutionSettings:
+                 codex_settings=None, resume_only=False, **unused):
+        if not self.is_mozzi_backend and type(codex_settings) is not CodexExecutionSettings:
             raise controller.Stage11ControllerValidationError(
-                'resolved Stage11 Hermes settings are required')
-        if self.is_mozzi_backend and hermes_settings is not None:
+                'resolved Stage11 Codex settings are required')
+        if self.is_mozzi_backend and codex_settings is not None:
             raise controller.Stage11ControllerValidationError(
-                'CT121 Mozzi backend forbids caller-supplied HermesExecutionSettings')
+                'CT121 Mozzi backend forbids caller-supplied CodexExecutionSettings')
         if type(resume_only) is not bool:
             raise controller.Stage11ControllerValidationError(
                 'first-pass resume mode is invalid')
@@ -695,7 +567,7 @@ class NativeNormalFirstPass:
             bound_evidence = None
             bound_settings = None
         else:
-            bound_evidence = _bind_staging_hermes_settings(directory, hermes_settings)
+            bound_evidence = _bind_staging_codex_settings(directory, codex_settings)
             bound_settings = _settings_object_from_evidence(bound_evidence)
         result_path=directory/'stage11-semantic-result.json'
         cached_result = result_path.exists() or result_path.is_symlink()
@@ -703,7 +575,7 @@ class NativeNormalFirstPass:
             raise controller.Stage11ControllerArtifactError(
                 'resume requires a completed first-pass result')
         if (not self.is_mozzi_backend and not cached_result
-                and wire(bound_evidence) != wire(hermes_settings.evidence())):
+                and wire(bound_evidence) != wire(codex_settings.evidence())):
             raise controller.Stage11ControllerArtifactError(
                 'incomplete first-pass stage belongs to different profile settings')
         raw=serialize_stateful_package(package)
@@ -728,9 +600,9 @@ class NativeNormalFirstPass:
         result=None
         if len(prompt)<=MAX_NATIVE_PROMPT_BYTES:
             try:
-                invoke_options = {'hermes_settings': (
+                invoke_options = {'codex_settings': (
                     None if self.is_mozzi_backend
-                    else (bound_settings if cached_result else hermes_settings)
+                    else (bound_settings if cached_result else codex_settings)
                 )}
                 if cached_result or resume_only:
                     invoke_options['reuse_only'] = True
@@ -752,9 +624,9 @@ class NativeNormalFirstPass:
             for part in plan.parts:
                 query=build_stateful_part_query(package,model,part.part_index,boundary_evidence=boundary_evidence)
                 prompt=native_prompt(query,package,part_ids=part.cue_ids)
-                invoke_options = {'hermes_settings': (
+                invoke_options = {'codex_settings': (
                     None if self.is_mozzi_backend
-                    else (bound_settings if cached_result else hermes_settings)
+                    else (bound_settings if cached_result else codex_settings)
                 )}
                 if cached_result or resume_only:
                     invoke_options['reuse_only'] = True
@@ -868,13 +740,13 @@ def _review_stage_execution_evidence(*, staging_root, stage, request, result,
     try:
         if embedded is None:
             receipt = json.loads(receipt_raw)
-        settings = validate_settings_evidence(
-            receipt['hermes_execution_settings'])
+        settings = validate_codex_settings_evidence(
+            receipt['codex_execution_settings'])
         checked = validate_remote_execution_receipt(
             receipt,
             review_execution_session_id=session_id,
             request_sha256=controller.review_request_sha256(request),
-            hermes_execution_settings=settings,
+            codex_execution_settings=settings,
         )
     except Exception as error:
         raise controller.Stage11ControllerArtifactError(
@@ -912,7 +784,7 @@ def _review_stage_execution_evidence(*, staging_root, stage, request, result,
             raise controller.Stage11ControllerArtifactError(
                 'review result is detached from its completed execution receipt')
     calculated = {
-        'hermes_execution_settings': settings,
+        'codex_execution_settings': settings,
         'completion_receipt': checked,
         'completion_receipt_sha256': sha(receipt_raw),
         'request_sha256': controller.review_request_sha256(request),
@@ -1058,7 +930,7 @@ def _native_first_pass_execution_evidence(staging_root, package, boundary,
     try:
         settings = json.loads(controller._read_private_file(
             directory / NATIVE_SETTINGS_FILENAME, max_bytes=65536))
-        validate_settings_evidence(settings)
+        validate_codex_settings_evidence(settings)
     except Exception as error:
         raise controller.Stage11ControllerArtifactError(
             'first-pass settings evidence is missing or invalid') from error
@@ -1066,7 +938,7 @@ def _native_first_pass_execution_evidence(staging_root, package, boundary,
     replayed = runner(
         package, route='HYBRID', staging_root=staging_root,
         boundary_evidence=boundary,
-        hermes_settings=_settings_object_from_evidence(settings),
+        codex_settings=_settings_object_from_evidence(settings),
         resume_only=True,
     )
     result_raw = serialize_stateful_result(replayed)
@@ -1077,7 +949,7 @@ def _native_first_pass_execution_evidence(staging_root, package, boundary,
         raise controller.Stage11ControllerArtifactError(
             'first-pass result has no completed execution attempts')
     return {
-        'hermes_execution_settings': validate_settings_evidence(settings),
+        'codex_execution_settings': validate_codex_settings_evidence(settings),
         'attempts': runner._verified_attempts,
         'result_sha256': sha(result_raw),
         'source_translation_session_id_sha256': sha(replayed.session_id.encode()),
@@ -1086,15 +958,15 @@ def _native_first_pass_execution_evidence(staging_root, package, boundary,
 
 def _validate_embedded_native_execution_evidence(value, result_raw, result):
     fields = {
-        'hermes_execution_settings', 'attempts', 'result_sha256',
+        'codex_execution_settings', 'attempts', 'result_sha256',
         'source_translation_session_id_sha256',
     }
     if type(value) is not dict or set(value) != fields:
         raise controller.Stage11ControllerArtifactError(
             'first-pass execution proof fields differ')
     try:
-        validate_settings_evidence(value['hermes_execution_settings'])
-    except HermesProfileSettingsError as error:
+        validate_codex_settings_evidence(value['codex_execution_settings'])
+    except CodexProfileSettingsError as error:
         raise controller.Stage11ControllerArtifactError(
             'first-pass execution settings proof is invalid') from error
     if (value['result_sha256'] != sha(result_raw)
@@ -1140,7 +1012,7 @@ def _validate_embedded_native_execution_evidence(value, result_raw, result):
             raise controller.Stage11ControllerArtifactError(
                 'first-pass attempt timeout proof is invalid')
         if (item['returncode'] == 0 and item['timeout_reason'] is None
-                and item['tools_count'] == 0 and session_digest is not None):
+                and item['tools_count'] == 0 and session_digest is None):
             successful = True
     if not successful:
         raise controller.Stage11ControllerArtifactError(
@@ -1170,8 +1042,8 @@ def normal_materialization(preparation, result, review_request, review_result,
 
 
 def _normal_proof(package_raw, result_raw, first, source_quality, playback,
-                  review_evidence, clean_sha256, hermes_execution_settings=None,
-                  hermes_execution_by_stage=None):
+                  review_evidence, clean_sha256, codex_execution_settings=None,
+                  codex_execution_by_stage=None):
     covered = {index for cue in playback for index in cue.source_indexes}
     # Source quality carries exact source text; omitted indexes are sufficient
     # proof for the established metadata omission report.
@@ -1192,14 +1064,14 @@ def _normal_proof(package_raw, result_raw, first, source_quality, playback,
         'metadata_omissions': metadata_omissions,
         'playback': [asdict(cue) for cue in playback],
     }
-    if hermes_execution_by_stage is not None:
-        if hermes_execution_settings is not None:
+    if codex_execution_by_stage is not None:
+        if codex_execution_settings is not None:
             raise controller.Stage11ControllerArtifactError(
-                'mixed-stage and legacy Hermes proof cannot coexist')
-        proof['hermes_execution_by_stage'] = hermes_execution_by_stage
-    elif hermes_execution_settings is not None:
-        proof['hermes_execution_settings'] = validate_settings_evidence(
-            hermes_execution_settings)
+                'mixed-stage and legacy Codex proof cannot coexist')
+        proof['codex_execution_by_stage'] = codex_execution_by_stage
+    elif codex_execution_settings is not None:
+        proof['codex_execution_settings'] = validate_codex_settings_evidence(
+            codex_execution_settings)
     return proof
 
 
@@ -1270,17 +1142,17 @@ def validate_normal_completion(report_path, clean_path, baseline_path, *, title,
     report=controller._parse_report(report_raw)
     proof_raw=controller._read_private_file(directory/PROOF_NAME,max_bytes=16*1024*1024)
     proof=json.loads(proof_raw)
-    proof_settings = proof.get('hermes_execution_settings')
-    proof_stage_execution = proof.get('hermes_execution_by_stage')
+    proof_settings = proof.get('codex_execution_settings')
+    proof_stage_execution = proof.get('codex_execution_by_stage')
     if proof_stage_execution is not None and proof_settings is not None:
         raise controller.Stage11ControllerArtifactError(
-            'legacy and stage-bound Hermes proofs cannot coexist')
+            'legacy and stage-bound Codex proofs cannot coexist')
     if proof_settings is not None:
         try:
-            proof_settings = validate_settings_evidence(proof_settings)
-        except HermesProfileSettingsError as error:
+            proof_settings = validate_codex_settings_evidence(proof_settings)
+        except CodexProfileSettingsError as error:
             raise controller.Stage11ControllerArtifactError(
-                'Hermes execution settings proof is invalid') from error
+                'Codex execution settings proof is invalid') from error
     source_replay=json.loads(controller._read_private_file(directory/SOURCE_NAME,max_bytes=16*1024*1024))
     source_budget=source_replay.get('alignment_budget')
     proof_budget=proof.get('alignment_budget')
@@ -1314,7 +1186,7 @@ def validate_normal_completion(report_path, clean_path, baseline_path, *, title,
                 {'first_pass', 'hybrid_triage'},
                 {'first_pass', 'hybrid_triage', 'hybrid_final_target'}):
             raise controller.Stage11ControllerArtifactError(
-                'stage-bound Hermes proof stages differ')
+                'stage-bound Codex proof stages differ')
         first_pass_execution = _validate_embedded_native_execution_evidence(
             proof_stage_execution['first_pass'], result_raw, result)
         if staging_root is not None:
@@ -1339,8 +1211,8 @@ def validate_normal_completion(report_path, clean_path, baseline_path, *, title,
     clean_raw=controller._read_private_file(clean_path,max_bytes=MAX_SUBTITLE_BYTES)
     expected_proof=_normal_proof(package_raw,result_raw,result,source_quality,
                                   playback,evidence,artifact.sha256,
-                                  hermes_execution_settings=proof_settings,
-                                  hermes_execution_by_stage=execution_by_stage)
+                                  codex_execution_settings=proof_settings,
+                                  codex_execution_by_stage=execution_by_stage)
     if source_budget is not None:
         expected_proof['alignment_budget']=DUAL_BUDGET_PROVENANCE
     expected_proof_raw=wire(expected_proof)
@@ -1369,19 +1241,19 @@ def validate_normal_completion(report_path, clean_path, baseline_path, *, title,
         try:
             binding = json.loads(controller._read_private_file(
                 binding_path, max_bytes=65536))
-            validate_settings_evidence(binding)
+            validate_codex_settings_evidence(binding)
         except Exception as error:
             raise controller.Stage11ControllerArtifactError(
-                'staged Hermes settings binding is missing or invalid') from error
+                'staged Codex settings binding is missing or invalid') from error
         if binding != proof_settings:
             raise controller.Stage11ControllerArtifactError(
-                'staged Hermes settings differ from completion proof')
+                'staged Codex settings differ from completion proof')
     elif staging_root is not None:
         binding_path = (Path(staging_root) / title
                         / NATIVE_SETTINGS_FILENAME)
         if binding_path.exists() or binding_path.is_symlink():
             raise controller.Stage11ControllerArtifactError(
-                'legacy completion is detached from staged Hermes settings')
+                'legacy completion is detached from staged Codex settings')
     targeted_reused=(report['targeted_reused']
                      if type(report['targeted_reused']) is bool else None)
     return controller.Stage11ControllerResult(title,'HYBRID',clean_path,sha(clean_raw),report_path,sha(report_raw),
@@ -1393,9 +1265,12 @@ def run_one_title_normal_mode(title, *, artifact_root, stateful_staging_root, cl
                              acceptance_policy, holding_resolver=None,
                              hybrid_review_runner=None, hybrid_targeted_runner=None,
                              alignment_budget_profile=None,
-                             hermes_settings=None, hermes_settings_resolver=None,
+                             codex_settings=None, codex_settings_resolver=None,
                              resume_existing=False,
                              **unused):
+    raise controller.Stage11ControllerValidationError(
+        "CODEX_V2_QUEUE_BINDING_REQUIRED: legacy Normal Mode is disabled"
+    )
     title=controller._canonical_title(title)
     if type(resume_existing) is not bool:
         raise controller.Stage11ControllerValidationError(
@@ -1411,24 +1286,24 @@ def run_one_title_normal_mode(title, *, artifact_root, stateful_staging_root, cl
     candidate_directory = root / title
     candidate_report = candidate_directory / controller.MECHANICAL_REPORT_FILENAME
     has_report = candidate_report.exists() or candidate_report.is_symlink()
-    if not has_report and hermes_settings is None:
-        if callable(hermes_settings_resolver):
+    if not has_report and codex_settings is None:
+        if callable(codex_settings_resolver):
             try:
-                hermes_settings = hermes_settings_resolver()
+                codex_settings = codex_settings_resolver()
             except Exception as error:
-                raise Stage11DeploymentTransportError(
-                    'Stage11 Hermes profile preflight failed') from error
-    if hermes_settings is not None and type(hermes_settings) is not HermesExecutionSettings:
+                raise controller.Stage11ControllerError(
+                    'Stage11 Codex profile preflight failed') from error
+    if codex_settings is not None and type(codex_settings) is not CodexExecutionSettings:
         raise controller.Stage11ControllerValidationError(
-            'Stage11 Hermes settings snapshot is invalid')
+            'Stage11 Codex settings snapshot is invalid')
     directory=controller._title_directory(root,title)
     report_path=directory/controller.MECHANICAL_REPORT_FILENAME
     clean_path=directory/controller.CLEAN_SRT_FILENAME
     using_mozzi = bool(getattr(first_pass_runner, 'is_mozzi_backend', False))
     try:
-        if hermes_settings is not None and not using_mozzi:
-            _bind_staging_hermes_settings(
-                controller._title_directory(staging, title), hermes_settings)
+        if codex_settings is not None and not using_mozzi:
+            _bind_staging_codex_settings(
+                controller._title_directory(staging, title), codex_settings)
         video,snapshot=controller._resolve_holding(title,holding_resolver)
         if video.video_format != 'mp4':
             raise controller.Stage11ControllerValidationError('normal mode requires canonical MP4 input')
@@ -1464,8 +1339,8 @@ def run_one_title_normal_mode(title, *, artifact_root, stateful_staging_root, cl
         first_pass_kwargs = {'route':'HYBRID','staging_root':staging,
                              'boundary_evidence':boundary,
                              'resume_only':resume_existing}
-        if hermes_settings is not None and not using_mozzi:
-            first_pass_kwargs['hermes_settings'] = hermes_settings
+        if codex_settings is not None and not using_mozzi:
+            first_pass_kwargs['codex_settings'] = codex_settings
         first=first_pass_runner(package,**first_pass_kwargs)
         first=validate_normal_translation(serialize_stateful_result(first),package,boundary)
         result_raw=serialize_stateful_result(first); store(directory/'normal-result.json',result_raw)
@@ -1474,10 +1349,10 @@ def run_one_title_normal_mode(title, *, artifact_root, stateful_staging_root, cl
                 staging, package, boundary, first)
             if resume_existing else None)
         review_runner = hybrid_review_runner
-        if hermes_settings is not None and callable(hybrid_review_runner):
+        if codex_settings is not None and callable(hybrid_review_runner):
             def review_runner_with_pinned_settings(request, **review_kwargs):
                 return hybrid_review_runner(
-                    request, hermes_settings=hermes_settings, **review_kwargs)
+                    request, codex_settings=codex_settings, **review_kwargs)
             review_runner = review_runner_with_pinned_settings
         source_quality,review_request,review_result,raw_asr_context,evidence,execution_by_stage = _normal_review_evidence(
             directory,preparation,first,baseline,sha(raw),staging,
@@ -1491,11 +1366,11 @@ def run_one_title_normal_mode(title, *, artifact_root, stateful_staging_root, cl
             raw_asr_context=raw_asr_context)
         proof=_normal_proof(package_raw,result_raw,first,source_quality,
                             playback,evidence,artifact.sha256,
-                            hermes_execution_settings=(
-                                hermes_settings.evidence()
-                                if hermes_settings is not None
+                            codex_execution_settings=(
+                                codex_settings.evidence()
+                                if codex_settings is not None
                                 and not resume_existing else None),
-                            hermes_execution_by_stage=execution_by_stage)
+                            codex_execution_by_stage=execution_by_stage)
         if alignment_budget_profile is not None:
             proof['alignment_budget']=DUAL_BUDGET_PROVENANCE
         proof_raw=wire(proof)
@@ -1510,12 +1385,15 @@ def run_one_title_normal_mode(title, *, artifact_root, stateful_staging_root, cl
         # Every failed invocation terminates, with an immutable reason; no user-wait state.
         store(directory/('normal-failure-'+uuid.uuid4().hex+'.json'),wire({'status':'FAILED','title':title,
             'error_type':type(error).__name__,'reason':str(error),'user_intervention':0,'automatic_insertion':False}))
-        if isinstance(error,(controller.Stage11ControllerError,Stage11DeploymentTransportError,ASRError)):
+        if isinstance(error,(controller.Stage11ControllerError,ASRError)):
             raise
         raise controller.Stage11ControllerValidationError('normal core failed: '+type(error).__name__+': '+str(error)) from error
 
 
 def main():
+    raise SystemExit(
+        "CODEX_V2_QUEUE_BINDING_REQUIRED: legacy Normal Mode CLI is disabled"
+    )
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--dvd-id',action='append',required=True)
     parser.add_argument('--run-root',type=Path,required=True)
@@ -1539,7 +1417,7 @@ def main():
     failed=False
     for index,title in enumerate(args.dvd_id):
         kwargs=dependencies.controller_kwargs()
-        kwargs['hermes_settings_resolver']=dependencies.resolve_hermes_settings
+        kwargs['codex_settings_resolver']=dependencies.resolve_codex_settings
         kwargs['first_pass_runner']=dependencies.capture_first_pass_runner(first_pass)
         if args.baseline_root:
             def cached(video):
