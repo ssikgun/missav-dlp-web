@@ -14,7 +14,7 @@
 **S11-MVP001 / IN_PROGRESS. Teddy 승인 없이 GitHub 게시, CT108 시험 사본, 라이브 적용은 하지 않았습니다.**
 
 ### 상태
-- PR #2(`13098813`)와 PR #3(`5f6dbb29`)은 Git에는 있지만 CT108 운영본에는 아직 없습니다. 운영본(`04e8e867`)을 정본으로 올리는 공개용 브랜치 `claude/ct108-canonical-sync-20261211-public`를 로컬에서 만들었습니다. CT108 서버의 유닛 파일(v2 서비스·타이머, review-pilot 서비스 변경분)은 서버에만 두고 이 저장소에는 올리지 않습니다. 이 기록 시점에는 아직 GitHub에 올리지 않았습니다.
+- PR #2(`13098813`)와 PR #3(`5f6dbb29`)은 Git에는 있지만 CT108 운영본에는 아직 없습니다. 운영본(`04e8e867`)을 정본으로 올리는 공개용 브랜치 `claude/ct108-canonical-sync-20261211-public`를 로컬에서 만들었습니다. CT108 서버의 유닛 파일(v2 서비스·타이머, review-pilot 서비스·타이머)은 서버에만 두고 이 저장소에는 올리지 않습니다. 이 기록 시점에는 아직 GitHub에 올리지 않았습니다.
 - 커밋: `04e8e867`(운영 코드), `34e0e4f1`, `51cfc83c`, `606d6892`, `9a06668c`(이 기록), `6d7a2abe`(durable tick 수정, 아래 항목), 그리고 맨 위의 기록 정리 커밋. `51cfc83c`와 `606d6892`는 이번에 고친 시험입니다.
 - 시험 5개(`v2d_smoke`, `v2d_independent_recovery_smoke`, `stage12_replacement_smoke`, `subtitle_publish_smoke`, `stage12_batch_smoke`) 모두 통과. 가짜 자료로 권한 없는 사용자가 실행했고 운영 쪽 쓰기는 없습니다. 코드 PASS이며 운영/품질 PASS가 아닙니다.
 - 시험 변경: `independent_recovery`는 `hermes_settings`를 `codex_settings`로 바꾸고, outside-span 승격 이후 달라진 픽스처·empty 증거 의미에 맞췄습니다(확인 항목은 줄이지 않음). `stage12_batch_smoke`의 non-MP4 구간은 폐기된 normal_mode 대신 실제 `run_private_batch`로 `.ts` 제목을 돌려, 작업 디렉터리·베이스라인 ASR·외부 JA·targeted ASR·Codex 이전에 거부되는지와 이웃 제목이 계속 처리되는지, MP4 대조군이 베이스라인에 도달하는지를 확인합니다.

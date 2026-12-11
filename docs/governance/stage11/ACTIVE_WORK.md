@@ -12,7 +12,7 @@
 
 **S11-MVP001 / IN_PROGRESS.**
 
-- 현재 상태: PR #2(`13098813`)와 PR #3(`5f6dbb29`)은 Git에는 있지만 CT108 운영본에는 아직 없습니다. 운영본(`04e8e867`)이 정본이 되도록 공개용 브랜치 `claude/ct108-canonical-sync-20261211-public`를 만들었습니다. CT108 서버의 유닛 파일(v2 서비스·타이머, review-pilot 서비스 변경분)은 서버에만 두고 이 저장소에는 올리지 않습니다. 이 기록 시점에는 아직 GitHub에 올리지 않았습니다.
+- 현재 상태: PR #2(`13098813`)와 PR #3(`5f6dbb29`)은 Git에는 있지만 CT108 운영본에는 아직 없습니다. 운영본(`04e8e867`)이 정본이 되도록 공개용 브랜치 `claude/ct108-canonical-sync-20261211-public`를 만들었습니다. CT108 서버의 유닛 파일(v2 서비스·타이머, review-pilot 서비스·타이머)은 서버에만 두고 이 저장소에는 올리지 않습니다. 이 기록 시점에는 아직 GitHub에 올리지 않았습니다.
 - 브랜치 커밋: `04e8e867`(CT108 운영 코드), `34e0e4f1`(PR #2 split-translation receipt reuse를 CT108 v2d 위에 다시 적용), `51cfc83c`(`v2d_independent_recovery_smoke`를 Codex v2d 런타임에 맞춤), `606d6892`(`stage12_batch_smoke`의 non-MP4 구간을 Codex 큐 경로 확인으로 교체), `9a06668c`(이 기록), `6d7a2abe`(`durable_tick`의 non-MP4 정체 수정, 아래 항목), 그리고 맨 위의 기록 정리 커밋. 앞의 시험 커밋은 시험 쪽만 바꿨습니다.
 - 로컬 시험 5개 통과: `v2d_smoke`, `v2d_independent_recovery_smoke`, `stage12_replacement_smoke`, `subtitle_publish_smoke`, `stage12_batch_smoke`. 가짜 자료와 권한 없는 사용자로 돌렸고 운영 경로·서비스·DB·NAS·Jellyfin·모델·네트워크는 쓰지 않았습니다. 이것은 코드/시험 PASS이며 제품 품질이나 운영 PASS가 아닙니다.
 - 알려진 시험 불일치: `v2d_independent_recovery_smoke`는 이 CT108 합치기 이전, outside-span 승격 커밋(`03b30599`)부터 이미 실패하고 있었습니다. 지금 시험은 outside-span이 아닌 정렬된 external-only 큐 픽스처로 같은 확인 항목을 유지합니다.
