@@ -81,7 +81,11 @@ from teddy_discovery_stateful_parts import (
     parse_stateful_part,
     serialize_stateful_part,
 )
-from teddy_discovery_stage11_controller import Stage11ControllerError
+from teddy_discovery_stage11_controller import (
+    Stage11ControllerArtifactError,
+    Stage11ControllerError,
+    Stage11ControllerValidationError,
+)
 from teddy_discovery_stage11_codex_profile import CodexExecutionSettings
 from teddy_discovery_stage11_ja_master import ROUTE_EXTERNAL_ALIGNMENT_ACCEPTED
 from teddy_discovery_asr import ASRResult, ASRRuntimeIdentity, ASRSegment, ASRWord
@@ -206,6 +210,21 @@ class V2DExecutionLimits:
 
 
 _ACTIVE_V2D_BUDGET = contextvars.ContextVar("stage11_v2d_budget", default=None)
+# Set only while an existing canonical translation part is matched against its
+# stored receipt (reuse-only, no model call). Other stages are unaffected.
+_EXISTING_PART_RECEIPT_REUSE = contextvars.ContextVar(
+    "stage11_v2d_existing_part_receipt_reuse", default=False,
+)
+
+
+def _has_non_missing_os_error(error: BaseException) -> bool:
+    """True when the failure chain holds a permission/I/O error, not absence."""
+    item, seen = error, 0
+    while item is not None and seen < 16:
+        if isinstance(item, OSError) and not isinstance(item, FileNotFoundError):
+            return True
+        item, seen = item.__cause__ or item.__context__, seen + 1
+    return False
 
 
 class _V2DRunBudget:
@@ -2668,6 +2687,11 @@ def _stage_bound_native_invoke(invoke: Callable, current_settings: CodexExecutio
                 evidence = receipt["codex_execution_settings"]
                 stored = _settings_object_from_evidence(evidence)
             except Exception as error:
+                # While reusing an existing canonical translation part, keep a
+                # permission/I/O failure (and its cause) instead of reporting it
+                # as an unverifiable receipt. Absent/damaged receipts still hold.
+                if _EXISTING_PART_RECEIPT_REUSE.get() and _has_non_missing_os_error(error):
+                    raise
                 raise V2DHold("NATIVE_STAGE_RECEIPT_SETTINGS_UNVERIFIABLE") from error
             if prompt_raw != prompt or stored.evidence() != evidence:
                 raise V2DHold("NATIVE_STAGE_RECEIPT_INPUT_OR_SETTINGS_MISMATCH")
@@ -3766,6 +3790,52 @@ def _build_translation_package(master: V2DMaster, claim_token: int,
     return bind_stateful_semantic_policy(bind_stateful_model_input_identity(package), semantic_policy)
 
 
+# Reuse-mode failures of the existing Codex/Mozzi executors that positively
+# identify a missing, detached (mismatched) or damaged stored receipt. They are
+# raised in NativeNormalFirstPass.invoke/_invoke_mozzi before any transport.
+# The strings must match teddy_discovery_stage11_normal_mode exactly; the
+# Hermes-era wording no longer exists in this runtime.
+_PART_RECEIPT_ARTIFACT_MARKERS = (
+    "lacks a Codex receipt",
+    "lacks a CT121 Mozzi execution receipt",
+    "receipt is detached from its stored prompt",
+    "receipt detached from prompt/output",
+    "receipt detached from stderr diagnostics",
+    "receipt attempt mismatch",
+    "Codex execution receipt path is invalid",
+    "Codex execution receipt fields differ",
+    "Codex execution receipt identity differs",
+    "Codex CLI execution provenance is invalid",
+    "Codex CLI execution evidence differs",
+)
+
+
+def _is_part_receipt_missing_or_invalid(error: BaseException) -> bool:
+    """Classify only confirmed receipt absence/mismatch/damage as a HOLD.
+
+    File permission, other I/O and unexpected executor failures keep their
+    original type so they are not reported as a receipt problem.
+    """
+    if _has_non_missing_os_error(error):
+        return False
+    chain, item = [], error
+    while item is not None and len(chain) < 16:
+        chain.append(item)
+        item = item.__cause__ or item.__context__
+    if isinstance(error, (json.JSONDecodeError, KeyError)):
+        # Stored receipt is not JSON or lacks a required field.
+        return True
+    if isinstance(error, Stage11ControllerArtifactError):
+        # A receipt companion file (prompt/stdout/stderr) is absent.
+        if any(isinstance(item, FileNotFoundError) for item in chain[1:]):
+            return True
+        return any(marker in str(error) for marker in _PART_RECEIPT_ARTIFACT_MARKERS)
+    if isinstance(error, Stage11ControllerValidationError):
+        # Stored output does not validate as this exact expected part.
+        return "validation retries exhausted" in str(error)
+    return False
+
+
 def _native_prompt(query: str, package: StatefulSubtitlePackage, *, part_ids=None) -> bytes:
     # Reuse the existing zero-tool inline prompt builder and its exact size cap.
     from teddy_discovery_stage11_normal_mode import MAX_NATIVE_PROMPT_BYTES, native_prompt
@@ -3910,16 +3980,17 @@ def translate_ja_master(
     fallback_path = stage / "whole-title-fallback.json"
     fallback_record = _wire({"policy": "EXISTING_FIXED_64", "source_sha256": master.source_fingerprint,
                              "master_sha256": master.master_sha256, "user_intervention": 0})
-    if reuse_only:
-        if fallback_path.exists() or fallback_path.is_symlink():
-            if fallback_path.is_symlink() or fallback_path.read_bytes() != fallback_record:
-                raise V2DError("fixed-part fallback record is invalid")
-        elif not stage.exists():
-            raise V2DError("translation resume directory is missing")
-    else:
-        if fallback_path.exists() or fallback_path.is_symlink():
-            raise V2DError("translation fallback record already exists")
-    if not (reuse_only and fallback_path.exists()):
+    # The stage directory is the session for this exact package (DVD, master
+    # and targeted-evidence generation, claim token). A same-session retry may
+    # continue a recorded fixed-part fallback only when the record is a regular
+    # file with byte-identical content; symlinks and different bytes fail closed.
+    fallback_recorded = fallback_path.exists() or fallback_path.is_symlink()
+    if fallback_recorded:
+        if fallback_path.is_symlink() or fallback_path.read_bytes() != fallback_record:
+            raise V2DError("fixed-part fallback record is invalid")
+    elif reuse_only and not stage.exists():
+        raise V2DError("translation resume directory is missing")
+    if not fallback_recorded:
         query = build_stateful_whole_title_query(package)
         try:
             prompt = _native_prompt(query, package)
@@ -3970,16 +4041,46 @@ def translate_ja_master(
     plan = build_stateful_part_plan(package, model_input, semantic_policy=semantic_policy)
     parts = []
     for expected in plan.parts:
-        part_dir = _private_child(stage, "part-stage-" + str(expected.part_index).zfill(4), create=not reuse_only)
+        canonical_path = stage / expected.canonical_filename
+        canonical_present = canonical_path.exists() or canonical_path.is_symlink()
+        if canonical_path.is_symlink():
+            raise V2DError("canonical translation part collision")
+        part_dir_name = "part-stage-" + str(expected.part_index).zfill(4)
         query = build_stateful_part_query(package, model_input, expected.part_index, semantic_policy=semantic_policy)
         prompt = _native_prompt(query, package, part_ids=expected.cue_ids)
         validator = lambda raw, expected=expected: parse_stateful_part(raw, expected, plan)
-        part = invoke(prompt, part_dir, "part-" + str(expected.part_index).zfill(4), validator,
-                      codex_settings=codex_settings, reuse_only=reuse_only)
+        if canonical_present and not reuse_only:
+            # An existing canonical part may only be matched against the stored
+            # execution receipt for this exact prompt. Never let a missing or
+            # invalid receipt fall through to a new model call; hold instead,
+            # leaving the existing part and claim untouched. Only confirmed
+            # receipt absence/mismatch/damage becomes this HOLD; permission,
+            # I/O and unexpected executor errors keep their original type.
+            try:
+                part_dir = _private_child(stage, part_dir_name, create=False)
+            except V2DError as error:
+                if isinstance(error.__cause__, FileNotFoundError):
+                    raise V2DHold("EXISTING_TRANSLATION_PART_RECEIPT_MISSING_OR_INVALID") from error
+                raise
+            reuse_token = _EXISTING_PART_RECEIPT_REUSE.set(True)
+            try:
+                part = invoke(prompt, part_dir, "part-" + str(expected.part_index).zfill(4), validator,
+                              codex_settings=codex_settings, reuse_only=True)
+            except Exception as error:
+                if not isinstance(error, V2DError) and _is_part_receipt_missing_or_invalid(error):
+                    raise V2DHold("EXISTING_TRANSLATION_PART_RECEIPT_MISSING_OR_INVALID") from error
+                raise
+            finally:
+                _EXISTING_PART_RECEIPT_REUSE.reset(reuse_token)
+        else:
+            part_dir = _private_child(stage, part_dir_name, create=not reuse_only)
+            part = invoke(prompt, part_dir, "part-" + str(expected.part_index).zfill(4), validator,
+                          codex_settings=codex_settings, reuse_only=reuse_only)
         part_raw = serialize_stateful_part(part)
-        canonical_path = stage / expected.canonical_filename
-        if canonical_path.exists() or canonical_path.is_symlink():
-            if reuse_only and not canonical_path.is_symlink() and canonical_path.read_bytes() == part_raw:
+        if canonical_present:
+            # invoke has validated this part against the current prompt and
+            # expected part plan; reuse only an identical regular file.
+            if not canonical_path.is_symlink() and canonical_path.read_bytes() == part_raw:
                 parts.append(part)
                 continue
             raise V2DError("canonical translation part collision")
@@ -3987,10 +4088,18 @@ def translate_ja_master(
             raise V2DError("canonical translation part is missing during resume")
         _atomic_private_write(canonical_path, part_raw)
         parts.append(part)
-    if reuse_only and result_path.exists():
-        final = parse_stateful_result(result_path.read_bytes(), package)
+    if result_path.exists() or result_path.is_symlink():
+        # An existing final is reused only when it is the canonical serialization
+        # of exactly these verified parts for this package.
+        if result_path.is_symlink():
+            raise V2DError("translation result collision")
+        existing_raw = result_path.read_bytes()
+        try:
+            final = parse_stateful_result(existing_raw, package)
+        except ValueError as error:
+            raise V2DError("resumed final translation differs from verified parts") from error
         expected_cues = tuple(cue for part in parts for cue in part.cues)
-        if final.cues != expected_cues:
+        if final.cues != expected_cues or serialize_stateful_result(final) != existing_raw:
             raise V2DError("resumed final translation differs from verified parts")
         if any(not isinstance(cue, StatefulCueOutput) for cue in final.cues):
             raise V2DError("translation omitted the existing audio-evidence decision field")
