@@ -3,7 +3,7 @@ import hashlib
 
 
 ENTRYPOINT = Path('teddy_entrypoint.py')
-FINAL_ENTRYPOINT_SHA256 = '73323613cac0be7c67810989a62b13cae691a554a797b1e5e2dc7ab116cc750f'
+FINAL_ENTRYPOINT_SHA256 = '36b349044a625929851bcb72e4c5d0b80469817821d9ada47974888b7370d485'
 
 
 def replace_once(text, old, new, label):

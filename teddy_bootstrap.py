@@ -90,9 +90,10 @@ def _fetch_segment_with_network_recovery(task_id, seg_url, headers, transport_mo
     try:
         with teddy_routing.request_route(mode):
             return _original_fetch_segment(task_id, seg_url, headers, transport_mode=transport_mode, worker_count=worker_count)
-    except (reliability.DownloadPaused, core.DownloadCancelled):
+    except (reliability.DownloadPaused, core.DownloadCancelled, teddy_download_safety.HLSRequestRefused):
         raise
     except Exception as exc:
+        teddy_download_safety.check_hls_refusal()
         message = str(exc)
         if not teddy_network.is_recoverable_failure(message):
             raise
@@ -104,6 +105,7 @@ def _fetch_segment_with_network_recovery(task_id, seg_url, headers, transport_mo
             )
             reused_rotation = False
             with _proxy_recovery_lock:
+                teddy_download_safety.check_hls_refusal()
                 last_rotation = float(_proxy_recovery_state.get('last_rotation_at') or 0.0)
                 if last_rotation > failed_since:
                     reused_rotation = True
@@ -126,6 +128,7 @@ def _fetch_segment_with_network_recovery(task_id, seg_url, headers, transport_mo
                 print('[Proxy] 다른 작업/세그먼트가 이미 프록시를 변경함 -> 새 후보 재사용', flush=True)
             else:
                 print('[Proxy] 새 프록시에서 같은 세그먼트 재시도', flush=True)
+            teddy_download_safety.check_hls_refusal()
             with teddy_routing.request_route('proxy'):
                 return _original_fetch_segment(task_id, seg_url, headers, transport_mode=transport_mode, worker_count=worker_count)
 
@@ -136,6 +139,7 @@ def _fetch_segment_with_network_recovery(task_id, seg_url, headers, transport_mo
             f'[VPN 자동복구] 세그먼트 재시도 소진 -> 네트워크 복구 판단: {message[:180]}',
             flush=True,
         )
+        teddy_download_safety.check_hls_refusal()
         recovered = teddy_network.auto_recover(
             core,
             task_id=task_id,
@@ -147,6 +151,7 @@ def _fetch_segment_with_network_recovery(task_id, seg_url, headers, transport_mo
 
         reliability._check_task_state(task_id)
         print('[VPN 자동복구] 새 VPN 경로에서 같은 세그먼트 재시도', flush=True)
+        teddy_download_safety.check_hls_refusal()
         with teddy_routing.request_route('vpn'):
             return _original_fetch_segment(task_id, seg_url, headers, transport_mode=transport_mode, worker_count=worker_count)
 
@@ -337,7 +342,7 @@ def _dispatch_download(task_id, url):
             # local_result_path is intentionally retained for publish-only retry.
             return
         if result.get('error_kind') == teddy_download_safety.PLAYLIST_BLOCKED_KIND:
-            # The master playlist was refused (HTTP 403/429) through the VPN.
+            # A master/variant playlist or segment was refused (HTTP 403/429).
             # Stop the whole task: no route fallback and no proxy retry.
             print(
                 f'[Routing] 재생 목록 403/429 -> 작업 전체 중단, 경로 전환 없음 '

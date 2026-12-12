@@ -165,7 +165,7 @@ RUN grep -Fq "TEDDY_FINAL_DIR" teddy_storage.py && \
     grep -Fq "local_result_path" teddy_generic.py && \
     grep -Fq "local_result_path" teddy_entrypoint.py && \
     (grep -Fq "error_kind') == 'storage'" teddy_bootstrap.py || \
-     (echo 'f05e94846d9c42bc6704615ad208b45469379823895eeb448eadc53b2a5f96d6  teddy_bootstrap.py' | sha256sum -c - && \
+     (echo '122a095341000518d560a3acccafcd9e8622e98c420e6f867bc47f750ff36cbd  teddy_bootstrap.py' | sha256sum -c - && \
       grep -Fq "error_kind') in ('storage', 'safety')" teddy_bootstrap.py)) && \
     grep -Fq "Final directory:" teddy_bootstrap.py
 
