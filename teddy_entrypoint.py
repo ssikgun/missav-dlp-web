@@ -192,6 +192,8 @@ def _download_hls_resumable(task_id, variant_url, headers, out_path):
             total,
             expected_filelist,
             seg_path,
+            variant_url=variant_url,
+            playlist_text=playlist_text,
         )
     manifest_lock = threading.Lock()
 
