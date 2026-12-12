@@ -1,7 +1,8 @@
-FROM python:3.10-slim
+# Base pinned to the exact image the live downloader was built from (Python 3.10.22, Debian 13 trixie).
+FROM python:3.10.22-slim-trixie@sha256:6ff506466f8b1e981719b468cc0023b8ef000b983cdec0eafe119d01f379e31d
 
 # 1. uv 바이너리 복사
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
+COPY --from=ghcr.io/astral-sh/uv:0.13.7 /uv /uvx /bin/
 
 # 2. 필수 패키지 설치
 RUN apt-get update && \
@@ -9,13 +10,21 @@ RUN apt-get update && \
     rm -rf /var/lib/apt/lists/*
 
 # 3. SpoofDPI 설치
-RUN curl -fsSL https://raw.githubusercontent.com/xvzc/SpoofDPI/main/install.sh | bash -s linux-amd64
+# Pinned release; the binary checksum matches the one running in the live image.
+RUN set -eux; \
+    tmp="$(mktemp -d)"; \
+    curl -fsSL -o "$tmp/spoofdpi.tar.gz" https://github.com/xvzc/spoofdpi/releases/download/v1.5.5/spoofdpi_1.5.5_linux_x86_64.tar.gz; \
+    tar -xzf "$tmp/spoofdpi.tar.gz" -C "$tmp" spoofdpi; \
+    echo "73336b61fb2c4439352a19b2e397e956d3318a098cbc339207b5441198de93d0  $tmp/spoofdpi" | sha256sum -c -; \
+    install -m 0755 "$tmp/spoofdpi" /usr/local/bin/spoofdpi; \
+    rm -rf "$tmp"
 
 WORKDIR /app
 
 # 4. 파이썬 패키지 고속 설치
-COPY requirements.txt .
-RUN uv pip install --system --no-cache -r requirements.txt
+COPY requirements.txt requirements.lock.txt ./
+# requirements.lock.txt holds the exact versions running in the live image.
+RUN uv pip install --system --no-cache -r requirements.txt -c requirements.lock.txt
 
 # Teddy custom: 런타임 핵심 의존성 import를 빌드 단계에서 검증
 RUN python -c "import typing_extensions; import curl_cffi; import yt_dlp; import flask; print('dependency smoke test: OK')"
@@ -131,7 +140,7 @@ RUN grep -Fq 'id="set-ytdlp-media-mode"' templates/index.html && \
     grep -Fq 'id="set-ytdlp-subtitles"' templates/index.html
 
 # Static asset injection remains deterministic and idempotent inside the image build.
-RUN if echo '84609dc23a2c3583bd099a6a2f0ed7e2301bb7645321e087b73595cb88326563  templates/index.html' | sha256sum -c - >/dev/null 2>&1; then \
+RUN if echo '3cdd13259ab8fedc587b149c82a0646cd1774761a996c0e842ba302e1f824f83  templates/index.html' | sha256sum -c - >/dev/null 2>&1; then \
         echo 'single-source final HTML: legacy asset injection already present'; \
     else \
         sed -i 's#</head>#<link rel="stylesheet" href="/static/teddy-theme.css"><link rel="stylesheet" href="/static/teddy-network.css"><link rel="stylesheet" href="/static/teddy-logs.css"><link rel="stylesheet" href="/static/teddy-routing.css"></head>#' templates/index.html && \
