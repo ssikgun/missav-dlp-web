@@ -4,7 +4,7 @@ from pathlib import Path
 
 INDEX = Path('templates/index.html')
 text = INDEX.read_text(encoding='utf-8')
-FINAL_INDEX_SHA256 = '84609dc23a2c3583bd099a6a2f0ed7e2301bb7645321e087b73595cb88326563'
+FINAL_INDEX_SHA256 = '3cdd13259ab8fedc587b149c82a0646cd1774761a996c0e842ba302e1f824f83'
 IS_FINAL_INDEX = hashlib.sha256(INDEX.read_bytes()).hexdigest() == FINAL_INDEX_SHA256
 
 

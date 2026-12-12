@@ -4,13 +4,13 @@ import hashlib
 
 APP = Path('app.py')
 ENTRYPOINT = Path('teddy_entrypoint.py')
-FINAL_ENTRYPOINT_SHA256 = '73323613cac0be7c67810989a62b13cae691a554a797b1e5e2dc7ab116cc750f'
+FINAL_ENTRYPOINT_SHA256 = '36b349044a625929851bcb72e4c5d0b80469817821d9ada47974888b7370d485'
 
 
 def replace_once(path, old, new, label):
     # Only the exact previously verified final app may bypass app rewrites.
     if path == APP and hashlib.sha256(path.read_bytes()).hexdigest() == (
-        'fcbb1c4ed555825f63db82c8663ac69ecfecadfbb3b06d3e4ea83694642f4b69'
+        'b1a88b0dff00d77c5d83208a3abf4f988ee4f199a1325444f3185225cd948889'
     ):
         return
     if path == ENTRYPOINT and hashlib.sha256(path.read_bytes()).hexdigest() == FINAL_ENTRYPOINT_SHA256:

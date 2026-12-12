@@ -38,6 +38,7 @@ def _interruptible_sleep(task_id, seconds):
     end = time.monotonic() + seconds
     while True:
         _check_task_state(task_id)
+        teddy_download_safety.check_hls_refusal()
         remaining = end - time.monotonic()
         if remaining <= 0:
             return
@@ -48,6 +49,7 @@ def _fetch_segment(task_id, seg_url, headers, transport_mode='per-worker', worke
     last = None
     for attempt in range(SEGMENT_RETRY_ATTEMPTS):
         _check_task_state(task_id)
+        teddy_download_safety.check_hls_refusal()
         target = core.IMPERSONATE_TARGETS[attempt % len(core.IMPERSONATE_TARGETS)]
         try:
             response = teddy_hls_transport.get(
@@ -60,6 +62,8 @@ def _fetch_segment(task_id, seg_url, headers, transport_mode='per-worker', worke
                 transport_mode=transport_mode,
                 max_clients=worker_count,
             )
+            teddy_download_safety.refuse_hls_status('segment', response.status_code)
+            teddy_download_safety.check_hls_refusal()
             if response.status_code == 200:
                 return response.content
             last = f'HTTP {response.status_code}'
@@ -67,14 +71,16 @@ def _fetch_segment(task_id, seg_url, headers, transport_mode='per-worker', worke
             # mode intentionally keeps the shared pool alive for unrelated in-flight
             # requests; public-proxy rotation replaces it by proxy URL on next use.
             teddy_hls_transport.invalidate(transport_mode)
-        except (DownloadPaused, core.DownloadCancelled):
+        except (DownloadPaused, core.DownloadCancelled, teddy_download_safety.HLSRequestRefused):
             raise
         except Exception as exc:
+            teddy_download_safety.check_hls_refusal()
             last = str(exc)
             teddy_hls_transport.invalidate(transport_mode)
 
         # Preserve the cumulative VPN health observer from the reliability layer.
         # VPN tasks use per-worker transport even when async-pool is requested.
+        teddy_download_safety.check_hls_refusal()
         observer = getattr(core, '_teddy_vpn_failure_observer', None)
         if callable(observer):
             try:
@@ -97,6 +103,7 @@ def _fetch_variant_playlist(task_id, variant_url, headers):
     last = None
     for attempt in range(PLAYLIST_RETRY_ATTEMPTS):
         _check_task_state(task_id)
+        teddy_download_safety.check_hls_refusal()
         target = core.IMPERSONATE_TARGETS[attempt % len(core.IMPERSONATE_TARGETS)]
         try:
             response = core.cffi_requests.get(
@@ -105,12 +112,14 @@ def _fetch_variant_playlist(task_id, variant_url, headers):
                 headers=headers,
                 timeout=25,
             )
+            teddy_download_safety.refuse_hls_status('variant', response.status_code)
             if response.status_code == 200 and '#EXT' in response.text:
                 return response.text
             last = f'HTTP {response.status_code}'
-        except (DownloadPaused, core.DownloadCancelled):
+        except (DownloadPaused, core.DownloadCancelled, teddy_download_safety.HLSRequestRefused):
             raise
         except Exception as exc:
+            teddy_download_safety.check_hls_refusal()
             last = str(exc)
         if attempt + 1 < PLAYLIST_RETRY_ATTEMPTS:
             delay = PLAYLIST_RETRY_BACKOFF[attempt + 1]
@@ -252,7 +261,14 @@ def _download_hls_resumable(task_id, variant_url, headers, out_path):
             raise
         return len(data)
 
+    refusal = teddy_download_safety.HLSRefusalLatch()
+
     def fetch_item(item):
+        with refusal.bind():
+            refusal.check()
+            return fetch_item_bound(item)
+
+    def fetch_item_bound(item):
         index, url = item
         data = _fetch_segment(
             task_id,
@@ -262,6 +278,7 @@ def _download_hls_resumable(task_id, variant_url, headers, out_path):
             worker_count=pool_clients,
         )
         _check_task_state(task_id)
+        refusal.check()
         if write_mode == 'parts':
             # Production-safe path: preserve the proven behavior exactly, including
             # worker-thread persistence before a segment is considered complete.
@@ -282,6 +299,7 @@ def _download_hls_resumable(task_id, variant_url, headers, out_path):
     executor = ThreadPoolExecutor(max_workers=worker_count)
 
     def submit_one():
+        refusal.check()
         try:
             item = next(pending_iter)
         except StopIteration:
@@ -297,7 +315,9 @@ def _download_hls_resumable(task_id, variant_url, headers, out_path):
         while in_flight:
             _check_task_state(task_id)
             completed, _ = wait(tuple(in_flight), return_when=FIRST_COMPLETED)
+            refusal.check()
             for future in completed:
+                refusal.check()
                 in_flight.pop(future, None)
                 result = future.result()
                 if write_mode == 'ram':
@@ -347,6 +367,8 @@ def _download_hls_resumable(task_id, variant_url, headers, out_path):
                     submit_one()
     finally:
         executor.shutdown(wait=True, cancel_futures=True)
+        # Preserve a concurrent denial over a generic failure from another worker.
+        refusal.check()
 
     # Flush any final sub-second transfer sample for UI/proxy learning.
     if window_bytes > 0:

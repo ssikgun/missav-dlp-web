@@ -1572,11 +1572,93 @@ def is_storage_error(error):
     return False
 
 
+# The master playlist was refused with HTTP 403/429: stop the whole download
+# task. Set from an explicit marker on the raised error, never from its text.
+PLAYLIST_BLOCKED_KIND = 'playlist_blocked'  # stable persisted task kind
+
+# A task-local latch shared by the HLS workers. Worker threads bind it
+# explicitly; no task-state mutation or cancellation depends on thread order.
+_HLS_REFUSAL = ContextVar('teddy_hls_refusal', default=None)
+
+
+class HLSRequestRefused(RuntimeError):
+    teddy_stops_task = True
+
+    def __init__(self, phase, status):
+        self.teddy_playlist_http_status = status
+        super().__init__(f'HLS {phase} HTTP {status}: 작업 중단 (자동 재시도 없음)')
+
+
+class HLSRefusalLatch:
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._refusal = None
+
+    def record(self, phase, status):
+        with self._lock:
+            if self._refusal is None:
+                self._refusal = (phase, status)
+            return self._refusal
+
+    def check(self):
+        with self._lock:
+            refusal = self._refusal
+        if refusal is not None:
+            raise HLSRequestRefused(*refusal)
+
+    @contextmanager
+    def bind(self):
+        token = _HLS_REFUSAL.set(self)
+        try:
+            yield
+        finally:
+            _HLS_REFUSAL.reset(token)
+
+
+def check_hls_refusal():
+    latch = _HLS_REFUSAL.get()
+    if latch is not None:
+        latch.check()
+
+
+def refuse_hls_status(phase, status):
+    if status not in (403, 429):
+        return
+    latch = _HLS_REFUSAL.get()
+    refusal = latch.record(phase, status) if latch is not None else (phase, status)
+    raise HLSRequestRefused(*refusal)
+
+
+def playlist_block_http_status(error):
+    """Return the 403/429 status when ``error`` (or what it wraps) stops the task.
+
+    yt-dlp re-raises extractor errors as DownloadError and keeps the original in
+    ``exc_info``; Python keeps it in ``__cause__``/``__context__``.
+    """
+    stack = [error]
+    seen = set()
+    while stack:
+        current = stack.pop()
+        if current is None or id(current) in seen:
+            continue
+        seen.add(id(current))
+        if getattr(current, 'teddy_stops_task', False) is True:
+            return getattr(current, 'teddy_playlist_http_status', None) or -1
+        exc_info = getattr(current, 'exc_info', None)
+        if isinstance(exc_info, tuple) and len(exc_info) >= 2 and isinstance(exc_info[1], BaseException):
+            stack.append(exc_info[1])
+        stack.append(getattr(current, '__cause__', None))
+        stack.append(getattr(current, '__context__', None))
+    return None
+
+
 def failure_kind(error):
     if is_storage_error(error):
         return 'storage'
     if isinstance(error, DownloadSafetyError):
         return 'safety'
+    if playlist_block_http_status(error) is not None:
+        return PLAYLIST_BLOCKED_KIND
     return ''
 
 

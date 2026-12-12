@@ -4,9 +4,9 @@ import hashlib
 
 POOL = Path('teddy_proxy_pool.py')
 ENTRYPOINT = Path('teddy_entrypoint.py')
-FINAL_ENTRYPOINT_SHA256 = '73323613cac0be7c67810989a62b13cae691a554a797b1e5e2dc7ab116cc750f'
+FINAL_ENTRYPOINT_SHA256 = '36b349044a625929851bcb72e4c5d0b80469817821d9ada47974888b7370d485'
 BOOTSTRAP = Path('teddy_bootstrap.py')
-FINAL_BOOTSTRAP_SHA256 = 'b96850dbfaa585f5cf2abb3fdbe328030706fc159aba8875656fe2c775e433f3'
+FINAL_BOOTSTRAP_SHA256 = '122a095341000518d560a3acccafcd9e8622e98c420e6f867bc47f750ff36cbd'
 ROUTING_PATCH = Path('teddy_patch_routing.py')
 PROXY_JS = Path('templates/teddy-proxy.js')
 

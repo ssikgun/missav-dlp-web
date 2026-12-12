@@ -1,7 +1,8 @@
-FROM python:3.10-slim
+# Base pinned to the exact image the live downloader was built from (Python 3.10.22, Debian 13 trixie).
+FROM python:3.10.22-slim-trixie@sha256:6ff506466f8b1e981719b468cc0023b8ef000b983cdec0eafe119d01f379e31d
 
 # 1. uv 바이너리 복사
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
+COPY --from=ghcr.io/astral-sh/uv:0.13.7 /uv /uvx /bin/
 
 # 2. 필수 패키지 설치
 RUN apt-get update && \
@@ -9,13 +10,21 @@ RUN apt-get update && \
     rm -rf /var/lib/apt/lists/*
 
 # 3. SpoofDPI 설치
-RUN curl -fsSL https://raw.githubusercontent.com/xvzc/SpoofDPI/main/install.sh | bash -s linux-amd64
+# Pinned release; the binary checksum matches the one running in the live image.
+RUN set -eux; \
+    tmp="$(mktemp -d)"; \
+    curl -fsSL -o "$tmp/spoofdpi.tar.gz" https://github.com/xvzc/spoofdpi/releases/download/v1.5.5/spoofdpi_1.5.5_linux_x86_64.tar.gz; \
+    tar -xzf "$tmp/spoofdpi.tar.gz" -C "$tmp" spoofdpi; \
+    echo "73336b61fb2c4439352a19b2e397e956d3318a098cbc339207b5441198de93d0  $tmp/spoofdpi" | sha256sum -c -; \
+    install -m 0755 "$tmp/spoofdpi" /usr/local/bin/spoofdpi; \
+    rm -rf "$tmp"
 
 WORKDIR /app
 
 # 4. 파이썬 패키지 고속 설치
-COPY requirements.txt .
-RUN uv pip install --system --no-cache -r requirements.txt
+COPY requirements.txt requirements.lock.txt ./
+# requirements.lock.txt holds the exact versions running in the live image.
+RUN uv pip install --system --no-cache -r requirements.txt -c requirements.lock.txt
 
 # Teddy custom: 런타임 핵심 의존성 import를 빌드 단계에서 검증
 RUN python -c "import typing_extensions; import curl_cffi; import yt_dlp; import flask; print('dependency smoke test: OK')"
@@ -27,7 +36,7 @@ COPY downloader_runtime_overlay/teddy_download_safety.py /app/teddy_download_saf
 
 # Source + patch scripts must all parse before any build-time mutation.
 RUN python -m py_compile \
-    app.py teddy_spoofdpi.py teddy_downloader_admin.py teddy_downloader_admin_smoke.py teddy_patch_downloader_admin.py \
+    app.py teddy_playlist_fetch.py teddy_playlist_fetch_smoke.py teddy_spoofdpi.py teddy_downloader_admin.py teddy_downloader_admin_smoke.py teddy_patch_downloader_admin.py \
     teddy_entrypoint.py teddy_network.py teddy_vpn_health.py teddy_proxy_pool.py teddy_subtitle_status.py \
     teddy_routing.py teddy_duplicates.py teddy_ownership.py teddy_ownership_smoke.py teddy_logging.py teddy_storage.py teddy_browser_config.py teddy_auth.py \
     teddy_discovery_runtime.py teddy_discovery_download_api.py teddy_discovery_runtime_smoke.py teddy_library_api.py teddy_public_origin.py teddy_title_exclusion.py teddy_title_exclusion_smoke.py teddy_library_delete_dryrun.py teddy_library_delete_commit.py teddy_library_discovery_writer.py teddy_library_delete_activity.py teddy_library_delete_dryrun_smoke.py teddy_library_delete_commit_smoke.py teddy_library_discovery_writer_smoke.py teddy_library_delete_activity_smoke.py teddy_library_delete_jellyfin_smoke.py teddy_discovery_ui_shell_smoke.py teddy_library_ui_smoke.py teddy_file_management_navigation_smoke.py teddy_subtitle_status_ui_smoke.py teddy_discovery_download_api_smoke.py \
@@ -97,10 +106,11 @@ RUN grep -Fq "def _fetch_segment_with_network_recovery(task_id, seg_url, headers
 
 # Patched runtime must compile and satisfy explicit semantic markers.
 RUN python -m py_compile \
-    app.py teddy_entrypoint.py teddy_bootstrap.py teddy_vpn_health.py teddy_network.py \
+    app.py teddy_playlist_fetch.py teddy_entrypoint.py teddy_bootstrap.py teddy_vpn_health.py teddy_network.py \
     teddy_proxy_pool.py teddy_routing.py teddy_duplicates.py teddy_generic.py teddy_123av.py teddy_library_api.py teddy_hls_transport.py teddy_hls_benchmark.py \
     teddy_browser_config.py teddy_auth.py teddy_discovery_runtime.py teddy_discovery_download_api.py teddy_patch_routing.py
 RUN python teddy_verify_build.py runtime
+RUN python teddy_playlist_fetch_smoke.py
 
 # Teddy UI / file-manager / routing patches.
 RUN python teddy_patch_index.py
@@ -130,7 +140,7 @@ RUN grep -Fq 'id="set-ytdlp-media-mode"' templates/index.html && \
     grep -Fq 'id="set-ytdlp-subtitles"' templates/index.html
 
 # Static asset injection remains deterministic and idempotent inside the image build.
-RUN if echo '84609dc23a2c3583bd099a6a2f0ed7e2301bb7645321e087b73595cb88326563  templates/index.html' | sha256sum -c - >/dev/null 2>&1; then \
+RUN if echo '3cdd13259ab8fedc587b149c82a0646cd1774761a996c0e842ba302e1f824f83  templates/index.html' | sha256sum -c - >/dev/null 2>&1; then \
         echo 'single-source final HTML: legacy asset injection already present'; \
     else \
         sed -i 's#</head>#<link rel="stylesheet" href="/static/teddy-theme.css"><link rel="stylesheet" href="/static/teddy-network.css"><link rel="stylesheet" href="/static/teddy-logs.css"><link rel="stylesheet" href="/static/teddy-routing.css"></head>#' templates/index.html && \
@@ -164,7 +174,7 @@ RUN grep -Fq "TEDDY_FINAL_DIR" teddy_storage.py && \
     grep -Fq "local_result_path" teddy_generic.py && \
     grep -Fq "local_result_path" teddy_entrypoint.py && \
     (grep -Fq "error_kind') == 'storage'" teddy_bootstrap.py || \
-     (echo 'b96850dbfaa585f5cf2abb3fdbe328030706fc159aba8875656fe2c775e433f3  teddy_bootstrap.py' | sha256sum -c - && \
+     (echo '122a095341000518d560a3acccafcd9e8622e98c420e6f867bc47f750ff36cbd  teddy_bootstrap.py' | sha256sum -c - && \
       grep -Fq "error_kind') in ('storage', 'safety')" teddy_bootstrap.py)) && \
     grep -Fq "Final directory:" teddy_bootstrap.py
 

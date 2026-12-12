@@ -1,3 +1,18 @@
+## 2026-12-12 KST — Git만으로 운영 다운로더 이미지 재현 (정리 브랜치, 미합침)
+
+**다운로더 담당: Claude. 합치기와 운영 교체는 Teddy 승인이 따로 필요합니다.**
+
+- 브랜치 `claude/git-sync-live-20261212`는 초안 PR #5 헤드(`1f1ba43`) 위에 두 커밋을 얹었습니다. `af58b40`은 HLS 세그먼트 403/429에서 경로를 바꾸지 않고 작업을 멈추는 수정이고, 같은 내용이 2026-12-12 10:42 KST부터 운영 이미지 `candidate-hls-refusal-20261212`로 돌고 있습니다. `96a610d`는 Git만으로 그 운영 이미지를 다시 만들 수 있게 한 정리입니다.
+- 정리 내용: 기반 이미지 digest, uv 0.13.7, SpoofDPI v1.5.5(체크섬 확인)를 고정했고 `requirements.lock.txt`(운영 pip freeze)를 제약으로 씁니다. `index.html` 지문 고정값을 실제 Git 파일(LF, `3cdd1325…`)로 맞췄고 자막 탭 이름 변경에 맞춰 스모크 두 개를 고쳤습니다. `teddy_patch_extraction_pause.py`의 엔트리포인트 고정값을 바로잡았습니다(app 고정값은 Git의 실제 `app.py`).
+- 확인한 사실: 운영에만 있던 것처럼 보였던 `teddy_network.py`, `teddy_proxy_pool.py`, `teddy_patch_routing.py`, 네트워크·프록시 화면 스크립트는 손으로 고친 파일이 아니라 빌드 중 패치가 만드는 결과물입니다. 운영의 `index.html`, `teddy-subtitle-status.js`, `teddy_subtitle_status.py`는 Git 파일의 CRLF 사본이고 내용은 같습니다.
+- 검증(운영과 떨어진 새 폴더, 캐시 없이 Git만으로 빌드, 운영 컨테이너는 건드리지 않음): 빌드와 모든 스모크·`teddy_verify_build` 통과. `/app` 비교에서 운영에만 있는 파일 0개, 다운로더 핵심 실행 파일(app, bootstrap, entrypoint, network, proxy pool, routing, playlist fetch, verify_build)은 운영과 같습니다. 다른 70개는 다운로더가 쓰지 않는 discovery·배포·문서 파일, 패치 스크립트의 고정값 줄, 스모크, 매니페스트, CRLF 차이 3개입니다. pip 패키지와 SpoofDPI 바이너리는 운영과 같고, 합성 시험 15/15 통과(네트워크 없음).
+- 한계: Debian 패키지는 빌드 때 미러에서 받으므로 Git만으로 고정되지 않습니다. 시험 빌드에서는 보안 업데이트 22개가 운영보다 새것이었습니다(ffmpeg 7.1.5→7.1.6 등).
+
+### 남은 일
+- 이 브랜치를 `teddy-subtitle-stage11`에 합칠지, 그 뒤 Git 빌드 이미지로 운영을 바꿀지는 각각 Teddy 승인 필요. PR #5는 이 브랜치에 포함되어 있습니다.
+
+---
+
 ## 2026-12-11 KST — durable tick non-MP4 정체 수정 (시험 사본, 미적용)
 
 **S11-MVP001 / IN_PROGRESS.** 앞선 같은 날짜 항목의 "수정 보류" 항목을 갱신합니다.

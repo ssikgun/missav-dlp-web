@@ -174,7 +174,7 @@ require(not overlay_path.is_symlink(), "Overlay HTML must not be a symlink")
 if overlay_path.is_file():
     overlay = overlay_path.read_text()
 else:
-    final_html_sha256 = "84609dc23a2c3583bd099a6a2f0ed7e2301bb7645321e087b73595cb88326563"
+    final_html_sha256 = "3cdd13259ab8fedc587b149c82a0646cd1774761a996c0e842ba302e1f824f83"
     source_path = root / "templates/index.html"
     require(source_path.is_file() and not source_path.is_symlink(),
             "single-source HTML is missing or unsafe")
@@ -183,12 +183,12 @@ else:
     overlay = html
 for marker in ('data-page="library"', 'id="page-library"',
                'data-file-management-view="library"', '보유 라이브러리',
-               'data-file-management-view="subtitle-status"', '라이브러리 DB 현황',
+               'data-file-management-view="subtitle-status"', '자막 현황',
                'data-file-management-panel="library"',
                'data-file-management-panel="subtitle-status"', 'id="libraryDbStatus"',
                'id="subtitle-status-panel"', 'id="subtitle-status-current"',
-               'id="subtitle-count-published"', 'id="subtitle-count-pending"',
-               'id="subtitle-count-retryable"', 'id="subtitle-count-terminal"',
+               'id="subtitle-count-stage12-published"', 'id="subtitle-count-pending"',
+               'id="subtitle-count-retryable"', 'id="subtitle-count-execution-failed"',
                'id="subtitle-count-unresolved"', '/static/teddy-subtitle-status.css',
                '/static/teddy-library.js', '/static/teddy-library.css',
                "window.playLibraryItem", "openVideoStream", "'/stream'",
@@ -218,9 +218,9 @@ require('class="library-db-status"' in overlay and 'class="library-summary-cards
 status_css = (root / "templates/teddy-subtitle-status.css").read_text()
 require('<h2>보유 작품 상태</h2>' in overlay,
         "NAS holdings dashboard section heading missing")
-require('<h2 class="subtitle-status-title">Stage12 자막 생성 작업</h2>' in overlay,
+require('<h2 class="subtitle-status-title">Stage11 자막 생성 대기열</h2>' in overlay,
         "Stage12 process dashboard section heading missing")
-require("NAS 보유 작품 현황과 별도로 집계됩니다." in overlay,
+require("검토본 생성은 Review 트랙 표시나 최종 품질 통과를 뜻하지 않습니다." in overlay,
         "holdings versus Stage12 explanation missing")
 for marker in (
     "#file-management-view-subtitle-status .subtitle-status-panel",
@@ -232,7 +232,7 @@ for marker in (
     "border: 1px solid #94a3b8;",
 ):
     require(marker in status_css, f"unified dashboard CSS missing: {marker}")
-require('id="subtitle-count-published"' in overlay and
+require('id="subtitle-count-stage12-published"' in overlay and
         'id="subtitle-count-unresolved"' in overlay,
         "Stage12 counts must be retained")
 
