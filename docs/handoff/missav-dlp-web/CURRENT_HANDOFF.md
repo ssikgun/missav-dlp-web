@@ -1,3 +1,22 @@
+## 2026-12-12 KST — 자막 tick 멈춤 대비 (브랜치, 미합침·미적용)
+
+**S11-MVP001 / IN_PROGRESS. 자막 담당: Claude. 올리기·합치기·운영 반영은 각각 Teddy 승인이 필요합니다.**
+
+- 문제(코드 확인): ① `RUNNING`으로 남은 제목이 하나라도 있으면(8시간 시간 초과로 끊김, 재부팅, 예상 밖 오류) 이후 모든 tick이 `An interrupted generation claim requires recovery`로 끝나 전체가 멈춥니다. ② `FAILED_RETRYABLE`은 자동으로 다시 시도하지 않습니다. ③ 베이스라인 단계의 일시 오류는 같은 제목을 5분마다 끝없이 다시 시도하고 아무도 모릅니다. ④ 리뷰 트랙 게시는 그 tick의 제목에만 시도하고 실패하면 다시 하지 않습니다. ⑤ 알림이 없습니다.
+- 수정: 새 모듈 `teddy_discovery_stage11_tick_guard.py`와 `teddy_discovery_stage11_durable_tick.py` 연결.
+  - `RUNNING` 제목의 제목 잠금(flock)을 잡을 수 있고 15분 넘게 지났으면 주인이 없는 것으로 보고 `FAILED_RETRYABLE`(`STAGE11_TICK_STALE_RUNNING_RECOVERED`)로 옮깁니다. 잠금이 잡혀 있으면(실제로 도는 중) 건드리지 않고 조용히 끝내며, 9시간이 넘도록 잡혀 있으면 알림합니다.
+  - 새 제목이 없을 때, 1시간 이상 지난 `FAILED_RETRYABLE` 제목을 기존 감사 경로(`requeue_failed_generation`)로 `PENDING`에 되돌려 다시 시도합니다. 제목당 최대 2번. tick이 결정적으로 거부한 사유(`STAGE11_TICK_NON_MP4_HOLDING`, `STAGE11_TICK_BASELINE_REJECTED_*`)와 이미 `GENERATED`였던 제목은 제외합니다.
+  - 같은 제목·단계에서 3번 연속 실패하면 알림, 베이스라인 단계에서 24번 연속이면 그 제목을 `FAILED_RETRYABLE`(`STAGE11_TICK_PENDING_FAILURES_EXHAUSTED`)로 비켜 두어 다음 제목이 진행되게 합니다. GPU 작업기 점검·Codex 실행기 같은 공용 장치 실패는 비켜 두지 않고 알림만 합니다.
+  - 할 일이 없을 때 아직 보이지 않는 `GENERATED` 제목의 리뷰 트랙 게시를 기존 영수증 기반 경로로 다시 시도합니다(1시간 간격, 제목당 6번). 이미 보이거나 내린 것은 한 번 확인 뒤 다시 건드리지 않습니다.
+  - private batch가 제목을 `FAILED_RETRYABLE`/`UNRESOLVED`로 정상 기록하고 0이 아닌 값으로 끝나면 tick 실패로 치지 않습니다. 제목이 `PENDING`/`RUNNING`에 남은 경우만 실패입니다.
+  - 알림: 큐 폴더의 `tick-health.json`(0600)과 journal의 `STAGE11_TICK_ALERT` 줄에 남고, `STAGE11_ALERT_COMMAND`에 실행 파일 경로를 주면 그 파일에 한국어 알림문을 표준 입력으로 보냅니다(같은 문제는 6시간마다 한 번, 해결되면 한 번 알림). 자동으로 못 고치는 제목은 `needs_person` 알림 한 건에 모아 목록이 바뀔 때만 보냅니다.
+- 시험(가짜 자료, 네트워크·NAS·모델·서비스 없음): 새 `teddy_discovery_stage11_tick_guard_smoke.py` 29개 항목, 기존 `teddy_discovery_stage11_durable_tick_smoke.py` 통과, Python 3.10과 3.13. `--control`로 돌리면 수정 전 tick(7e07f38)은 같은 `RUNNING` 한 건에 5번 모두 실패합니다.
+
+### 남은 일
+- 브랜치 올리기·PR·합치기, 운영 반영(새 릴리스 폴더 + v2 유닛 교체), 알림 받을 곳 정하기는 각각 Teddy 승인 필요.
+
+---
+
 ## 2026-12-12 KST — HLS 이어받기 안전 수정 (초안 PR, 미합침)
 
 **다운로더 담당: Claude. 합치기와 운영 교체는 Teddy 승인이 따로 필요합니다.**
