@@ -4,7 +4,7 @@ import hashlib
 
 APP = Path('app.py')
 ENTRYPOINT = Path('teddy_entrypoint.py')
-FINAL_ENTRYPOINT_SHA256 = '36b349044a625929851bcb72e4c5d0b80469817821d9ada47974888b7370d485'
+FINAL_ENTRYPOINT_SHA256 = '669bfce3f466f4d4368a968c3e02d4f07c3f3bd12a94c47dc0908ed3411ac944'
 
 
 def replace_once(path, old, new, label):

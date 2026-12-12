@@ -820,6 +820,137 @@ def hls_playlist_identity(variant_url, playlist_text):
     return hashlib.sha256(serialized).hexdigest(), segment_urls
 
 
+_HLS_URI_ATTRIBUTE = re.compile(r'(?i)(\bURI\s*=\s*)("|\')([^"\']*)(\2)')
+_HLS_PLAN_SOURCE_NAME = 'resume-plan-source.json'
+_HLS_PLAYLIST_FIRST_NAME = 'resume-playlist-first.m3u8'
+_HLS_PLAYLIST_REJECTED_NAME = 'resume-playlist-rejected.m3u8'
+_HLS_RESUME_SIDE_FILES = {
+    'resume-plan.json', 'filelist.txt', _HLS_PLAN_SOURCE_NAME,
+    _HLS_PLAYLIST_FIRST_NAME, _HLS_PLAYLIST_REJECTED_NAME,
+}
+
+
+def _hls_media_path(url):
+    """Scheme, host, port and path only: the part of a link that names the media."""
+    canonical = urlsplit(_canonical_hls_uri(url))
+    return urlunsplit((canonical.scheme, canonical.netloc, canonical.path, '', ''))
+
+
+def hls_plan_entries(variant_url, playlist_text):
+    """Ordered tags and segment paths with every query string removed.
+
+    Two playlists with equal entries list the same media paths in the same order
+    with the same tags (durations, keys, maps); only link query strings, which
+    often carry short-lived access tokens, may differ.
+    """
+    entries = [['variant', _hls_media_path(resolve_hls_uri(variant_url, variant_url))]]
+    for raw_line in str(playlist_text).lstrip('﻿').splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if line.startswith('#'):
+            if line.startswith('#EXT'):
+                line = _HLS_URI_ATTRIBUTE.sub(
+                    lambda m: m.group(1) + m.group(2)
+                    + _hls_media_path(resolve_hls_uri(variant_url, m.group(3))) + m.group(4),
+                    line,
+                )
+                entries.append(['tag', line])
+            continue
+        entries.append(['segment', _hls_media_path(resolve_hls_uri(variant_url, line))])
+    return entries
+
+
+def hls_plan_fingerprint(entries):
+    serialized = json.dumps(
+        {'schema': 1, 'entries': entries}, ensure_ascii=False, sort_keys=True, separators=(',', ':'),
+    ).encode('utf-8')
+    return hashlib.sha256(serialized).hexdigest()
+
+
+def describe_hls_plan_change(old_entries, new_entries):
+    """One short Korean phrase on what differs between two plans (no links shown)."""
+    def segments(entries):
+        return [e[1] for e in entries if e and e[0] == 'segment']
+
+    def durations(entries):
+        return [e[1] for e in entries if e and e[0] == 'tag' and e[1].upper().startswith('#EXTINF')]
+
+    def other_tags(entries):
+        return [e[1] for e in entries
+                if e and e[0] == 'tag' and not e[1].upper().startswith('#EXTINF')]
+
+    def variant(entries):
+        return [e[1] for e in entries if e and e[0] == 'variant']
+
+    changes = []
+    if variant(old_entries) != variant(new_entries):
+        changes.append('영상 목록 주소의 경로(화질 등)')
+    old_segments, new_segments = segments(old_entries), segments(new_entries)
+    if len(old_segments) != len(new_segments):
+        changes.append(f'조각 수 {len(old_segments)}개 -> {len(new_segments)}개')
+    else:
+        moved = [i for i, (a, b) in enumerate(zip(old_segments, new_segments)) if a != b]
+        if moved:
+            changes.append(f'조각 주소 경로 {len(moved)}곳(처음 {moved[0] + 1}번째 조각)')
+    old_durations, new_durations = durations(old_entries), durations(new_entries)
+    if len(old_durations) == len(new_durations):
+        changed = [i for i, (a, b) in enumerate(zip(old_durations, new_durations)) if a != b]
+        if changed:
+            changes.append(f'조각 길이 {len(changed)}곳(처음 {changed[0] + 1}번째 조각)')
+    if other_tags(old_entries) != other_tags(new_entries):
+        old_names = [t.split(':', 1)[0] for t in other_tags(old_entries)]
+        new_names = [t.split(':', 1)[0] for t in other_tags(new_entries)]
+        names = sorted({n for n in old_names + new_names
+                        if old_names.count(n) != new_names.count(n)}
+                       or {a.split(':', 1)[0] for a, b in zip(other_tags(old_entries), other_tags(new_entries)) if a != b}
+                       or {'태그'})
+        changes.append('재생목록 태그 ' + ', '.join(names[:3]))
+    if not changes:
+        return '주소 뒤쪽 값만 달라짐'
+    return ', '.join(changes) + ' 달라짐'
+
+
+def _read_hls_plan_source(parts_dir):
+    path = os.path.join(parts_dir, _HLS_PLAN_SOURCE_NAME)
+    if not os.path.isfile(path) or os.path.islink(path):
+        return None
+    try:
+        with open(path, 'r', encoding='utf-8') as src:
+            value = json.load(src)
+    except (OSError, ValueError):
+        return None
+    entries = value.get('entries') if isinstance(value, dict) else None
+    return entries if isinstance(entries, list) else None
+
+
+def _write_hls_side_file(parts_dir, name, text):
+    """Diagnostic copy kept beside the parts; never blocks the download itself."""
+    path = os.path.join(parts_dir, name)
+    if os.path.islink(path):
+        return
+    temp_path = f'{path}.{os.getpid()}.{time.time_ns()}.tmp'
+    try:
+        with open(temp_path, 'x', encoding='utf-8') as out:
+            out.write(text)
+        os.replace(temp_path, path)
+    except OSError:
+        try:
+            os.unlink(temp_path)
+        except OSError:
+            pass
+
+
+def _hls_parts_hold_media(parts_dir):
+    """True when any segment file or half-written segment exists in parts_dir."""
+    for name in os.listdir(parts_dir):
+        if name in _HLS_RESUME_SIDE_FILES:
+            continue
+        if name.endswith('.ts') or '.ts.' in name:
+            return True
+    return False
+
+
 def _hls_manifest_path(parts_dir):
     return os.path.join(parts_dir, 'resume-plan.json')
 
@@ -851,10 +982,24 @@ def _atomic_write_json(path, value, *, no_clobber=False):
         raise
 
 
-def prepare_hls_resume(parts_dir, task_id, plan_sha256, segment_count, expected_filelist, segment_path):
-    """Validate source-plan identity and hashes before reusing any old segment."""
+def prepare_hls_resume(parts_dir, task_id, plan_sha256, segment_count, expected_filelist, segment_path,
+                       *, variant_url=None, playlist_text=None):
+    """Validate source-plan identity and hashes before reusing any old segment.
+
+    With variant_url and playlist_text the resume also survives a refetched
+    playlist whose links were only re-signed, and a plan change while no piece
+    has been saved yet. Any other change still stops with the pieces kept and a
+    short note on what changed.
+    """
     manifest_path = _hls_manifest_path(parts_dir)
     filelist_path = os.path.join(parts_dir, 'filelist.txt')
+    plan_entries = None
+    plan_fingerprint = None
+    if variant_url is not None and playlist_text is not None:
+        plan_entries = hls_plan_entries(variant_url, playlist_text)
+        plan_fingerprint = hls_plan_fingerprint(plan_entries)
+    rebind_manifest = False
+    reset_filelist = False
     if os.path.islink(manifest_path) or os.path.islink(filelist_path):
         raise DownloadSafetyError('기존 HLS 재개 메타데이터가 심볼릭 링크여서 조각을 보존했습니다.')
     if os.path.lexists(manifest_path):
@@ -867,13 +1012,44 @@ def prepare_hls_resume(parts_dir, task_id, plan_sha256, segment_count, expected_
             raise DownloadSafetyError('HLS 재개 매니페스트 schema가 달라 조각을 보존했습니다.')
         if manifest.get('task_id') != str(task_id):
             raise DownloadSafetyError('HLS 재개 매니페스트의 작업 ID가 달라 조각을 보존했습니다.')
-        if manifest.get('plan_sha256') != plan_sha256:
-            raise DownloadSafetyError('HLS 세그먼트 계획이 기존 재개 자료와 달라 조각을 보존했습니다.')
-        if manifest.get('segment_count') != int(segment_count):
-            raise DownloadSafetyError('HLS 세그먼트 수가 기존 재개 자료와 달라 조각을 보존했습니다.')
         completed = manifest.get('completed_segments')
         if not isinstance(completed, dict):
             raise DownloadSafetyError('HLS 완료 조각 목록이 잘못되어 기존 조각을 보존했습니다.')
+        same_plan = (manifest.get('plan_sha256') == plan_sha256
+                     and manifest.get('segment_count') == int(segment_count))
+        if not same_plan:
+            nothing_saved = not completed and not _hls_parts_hold_media(parts_dir)
+            stored_fingerprint = manifest.get('plan_fingerprint')
+            relinked_only = (
+                plan_fingerprint is not None
+                and stored_fingerprint == plan_fingerprint
+                and manifest.get('segment_count') == int(segment_count)
+            )
+            if plan_fingerprint is None or not (nothing_saved or relinked_only):
+                detail = ''
+                old_entries = _read_hls_plan_source(parts_dir)
+                if plan_entries is not None and old_entries is not None:
+                    detail = ' (' + describe_hls_plan_change(old_entries, plan_entries) + ')'
+                elif plan_entries is not None:
+                    detail = ' (이전 목록 사본이 없어 무엇이 달라졌는지 비교할 수 없음)'
+                if playlist_text is not None:
+                    # Keep the refused playlist next to the pieces for diagnosis.
+                    _write_hls_side_file(parts_dir, _HLS_PLAYLIST_REJECTED_NAME, str(playlist_text))
+                if manifest.get('segment_count') != int(segment_count) and old_entries is None:
+                    raise DownloadSafetyError('HLS 세그먼트 수가 기존 재개 자료와 달라 조각을 보존했습니다.' + detail)
+                raise DownloadSafetyError('HLS 세그먼트 계획이 기존 재개 자료와 달라 조각을 보존했습니다.' + detail)
+            # Either no piece exists yet (nothing to mix), or only link query
+            # strings changed (same media paths, order, durations and tags).
+            # Each old piece is still checked against its recorded size and
+            # SHA-256 below before reuse.
+            history = list(manifest.get('previous_plan_sha256') or [])[-9:]
+            history.append(manifest.get('plan_sha256'))
+            manifest['previous_plan_sha256'] = history
+            manifest['plan_sha256'] = plan_sha256
+            manifest['segment_count'] = int(segment_count)
+            manifest['plan_fingerprint'] = plan_fingerprint
+            rebind_manifest = True
+            reset_filelist = nothing_saved
     else:
         entries = os.listdir(parts_dir)
         if entries:
@@ -888,8 +1064,14 @@ def prepare_hls_resume(parts_dir, task_id, plan_sha256, segment_count, expected_
             'segment_count': int(segment_count),
             'completed_segments': {},
         }
+        if plan_fingerprint is not None:
+            manifest['plan_fingerprint'] = plan_fingerprint
         _atomic_write_json(manifest_path, manifest, no_clobber=True)
         completed = manifest['completed_segments']
+        if plan_entries is not None:
+            _write_hls_side_file(parts_dir, _HLS_PLAN_SOURCE_NAME,
+                                 json.dumps({'schema': 1, 'entries': plan_entries}, ensure_ascii=False) + '\n')
+            _write_hls_side_file(parts_dir, _HLS_PLAYLIST_FIRST_NAME, str(playlist_text))
 
     for key, record in completed.items():
         try:
@@ -925,6 +1107,16 @@ def prepare_hls_resume(parts_dir, task_id, plan_sha256, segment_count, expected_
         if os.path.getsize(path) != int(record['size']) or sha256_file(path) != record['sha256']:
             raise DownloadSafetyError(f'기존 HLS 조각 SHA/크기가 재개 기록과 달라 보존했습니다: {path}')
         reused.append(index)
+
+    if rebind_manifest:
+        _atomic_write_json(manifest_path, manifest)
+        if plan_entries is not None:
+            _write_hls_side_file(parts_dir, _HLS_PLAN_SOURCE_NAME,
+                                 json.dumps({'schema': 1, 'entries': plan_entries}, ensure_ascii=False) + '\n')
+    if reset_filelist and os.path.lexists(filelist_path):
+        if not os.path.isfile(filelist_path):
+            raise DownloadSafetyError('HLS filelist가 일반 파일이 아니어서 조각을 보존했습니다.')
+        os.unlink(filelist_path)
 
     if os.path.lexists(filelist_path):
         if not os.path.isfile(filelist_path):

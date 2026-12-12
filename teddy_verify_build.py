@@ -213,7 +213,7 @@ def verify_runtime():
     # The exact previously verified final entrypoint has already superseded
     # these two intermediate remux markers; keep every other check unchanged.
     final_entrypoint = hashlib.sha256(Path('teddy_entrypoint.py').read_bytes()).hexdigest() == (
-        '36b349044a625929851bcb72e4c5d0b80469817821d9ada47974888b7370d485'
+        '669bfce3f466f4d4368a968c3e02d4f07c3f3bd12a94c47dc0908ed3411ac944'
     )
     superseded_entrypoint_markers = {'remux-output.mp4', 'os.replace(remux_tmp, out_path)'}
     for path, needles in checks.items():
