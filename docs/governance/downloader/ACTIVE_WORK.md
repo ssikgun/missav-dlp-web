@@ -1,5 +1,9 @@
 # Downloader non-subtitle workstream — active work
 
+## 2026-12-27 KST — DLCDN-001 CT108 deployment PASS (operator transcript)
+
+Teddy ran 4668543a deployment with a75aa082 runtime changes. BUILD PASS and DEPLOY PASS for sha256:fadbb82605a586eed107a0c7e0e5d5d5144efca4d93990ff93d3366894a38d2a. Script checked HTTP, selected config parity and blocked-job/empty MP4 queue. Backup /opt/missav-dlp-web/backups/dlcdn001/20261227-205604/ contains rollback.sh (not exercised). Do not repeat deployment. Real download and 403 resolution NOT_TESTED. Selkies issue remains separate and unresolved. No browser changes.
+
 ## 2026-12-27 KST — DLCDN-001 Compose inputs
 
 CT108 reached config rendering and stopped before docker stop. Restore known Compose inputs from live GroupAdd and TEDDY_PUBLIC_ORIGIN plus explicit gluetun.env for render, promotion and rollback. Synthetic input validation and rollback quoting passed. CT108 build and deployment pending.
