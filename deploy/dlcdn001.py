@@ -36,7 +36,7 @@ def parity(a,b):
     for k in ('Env','User','Entrypoint','Cmd','WorkingDir'):
         x,y=a['Config'][k],b['Config'][k]
         require((sorted(x or [])==sorted(y or [])) if k=='Env' else x==y,'config '+k)
-    for k in ('PortBindings','RestartPolicy','NetworkMode','Privileged','CapAdd','Devices'):
+    for k in ('PortBindings','GroupAdd','RestartPolicy','NetworkMode','Privileged','CapAdd','Devices'):
         require(a['HostConfig'].get(k)==b['HostConfig'].get(k),'host '+k)
     def mounts(c):
         return sorted((m['Destination'],m['Source'],m['RW']) for m in c['Mounts'])
@@ -64,7 +64,17 @@ stamp=time.strftime('%Y%m%d-%H%M%S')
 backup=root/'backups'/'dlcdn001'/stamp
 backup.mkdir(parents=True)
 print('BACKUP',backup,flush=True)
-compose=['docker','compose','-p',labels[key+'project'],'--project-directory',str(root)]
+def compose_inputs(container):
+    groups=container['HostConfig'].get('GroupAdd') or []
+    require(len(groups)==1 and str(groups[0]).isdecimal(),'ambiguous Writer group')
+    origin=[x.partition('=')[2] for x in container['Config']['Env'] if x.startswith('TEDDY_PUBLIC_ORIGIN=')]
+    require(len(origin)==1 and origin[0].strip(),'missing live public origin')
+    return {'TEDDY_LIBRARY_DELETE_DISCOVERY_WRITER_GID':str(groups[0]),'TEDDY_PUBLIC_ORIGIN':origin[0]}
+inputs=compose_inputs(live)
+envfile=root/'gluetun.env'
+require(envfile.is_file(),'missing gluetun.env')
+os.environ.update(inputs)
+compose=['docker','compose','--env-file',str(envfile),'-p',labels[key+'project'],'--project-directory',str(root)]
 for p in labels[key+'project.config_files'].split(','):
     require(P(p).is_file(),'compose file missing')
     compose+=['-f',p]
@@ -72,6 +82,8 @@ os.chdir(root)
 def model(cmd): return json.loads(out(*cmd,'config','--format','json'))
 initial=model(compose)
 service=initial['services'][name]
+require([str(g) for g in service.get('group_add',[])]==[inputs['TEDDY_LIBRARY_DELETE_DISCOVERY_WRITER_GID']],'writer group drift')
+require(service.get('environment',{}).get('TEDDY_PUBLIC_ORIGIN')==inputs['TEDDY_PUBLIC_ORIGIN'],'origin drift')
 require(service['image']==base and inspect(service['image'])['Id']==old,'compose image drift')
 env=dict(x.split('=',1) for x in live['Config']['Env'])
 require(all(env.get(k)==v for k,v in service.get('environment',{}).items()),'environment drift')
@@ -83,7 +95,7 @@ candidate=model(nextcmd)
 candidate['services'][name]['image']=service['image']
 require(initial==candidate,'compose drift')
 up=['up','-d','--no-deps','--no-build','--pull','never','--force-recreate',name]
-(backup/'rollback.sh').write_text('set -eu\ncd '+shlex.quote(str(root))+'\n'+shlex.join(compose+up)+'\n')
+(backup/'rollback.sh').write_text('set -eu\ncd '+shlex.quote(str(root))+'\n'+''.join('export '+k+'='+shlex.quote(v)+chr(10) for k,v in inputs.items())+shlex.join(compose+up)+'\n')
 (backup/'original.json').write_text(json.dumps(live))
 ctx=backup/'context'
 ctx.mkdir()

@@ -1,5 +1,9 @@
 # Downloader non-subtitle workstream — active work
 
+## 2026-12-27 KST — DLCDN-001 Compose inputs
+
+CT108 reached config rendering and stopped before docker stop. Restore known Compose inputs from live GroupAdd and TEDDY_PUBLIC_ORIGIN plus explicit gluetun.env for render, promotion and rollback. Synthetic input validation and rollback quoting passed. CT108 build and deployment pending.
+
 ## 2026-12-27 KST — DLCDN-001 preflight correction
 
 CT108 stopped at the first docker top check before any container stop/build. Include required PID column and exclude it from thread comparison. Supplied process layout and extra-process rejection passed in a local fixture. Deployment pending.
