@@ -1,5 +1,9 @@
 # Downloader non-subtitle workstream — active work
 
+## 2026-12-27 KST — DLCDN-001 live playlist acceptance PASS
+
+Teddy supplied post-deployment CT108 logs. VPN-only master request to c.surrit.com returned 200, status ok. 360/480/720/1080p resolved on that host. Selected 1080p and entered 16-worker parts download with 2147 segments, zero completed at initial log. Prior master 403 resolved for this test. Segment completion, MP4 and final transfer not yet observed. Do not redeploy or restart the job. Selkies diagnosis remains separate.
+
 ## 2026-12-27 KST — DLCDN-001 CT108 deployment PASS (operator transcript)
 
 Teddy ran 4668543a deployment with a75aa082 runtime changes. BUILD PASS and DEPLOY PASS for sha256:fadbb82605a586eed107a0c7e0e5d5d5144efca4d93990ff93d3366894a38d2a. Script checked HTTP, selected config parity and blocked-job/empty MP4 queue. Backup /opt/missav-dlp-web/backups/dlcdn001/20261227-205604/ contains rollback.sh (not exercised). Do not repeat deployment. Real download and 403 resolution NOT_TESTED. Selkies issue remains separate and unresolved. No browser changes.
