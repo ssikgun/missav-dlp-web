@@ -1,5 +1,9 @@
 # Downloader non-subtitle workstream — active work
 
+## 2026-12-27 KST — DLCDN-001 (Teddy option 1)
+
+CT108 reported master playlist HTTP 403 on surrit.com via VPN. Approved GitHub registration, MissAV playlist URL compatibility fix, regression testing and guarded CT108 downloader-only build/deployment with rollback. Preserve VPN-only master lookup, terminal 403/429, ownership, existing tasks, media and partial downloads. No automatic job replay, unrelated services or contract changes. Acceptance requires correct playlist resolution, existing safety checks, deployed health and successful real playback-list lookup reported separately. Next decision after verification.
+
 ## 2026-11-11 — P05 / DLDWS-001 shared task formally COMPLETED (Teddy-approved)
 
 - **Decision and authority:** Teddy approved P05 closeout after read-only acceptance review, then explicitly approved a temporary Governance task for two-workstream and router closeout. `GOV-009` was activated at `9fa7abfd47ab5f3b1a0bacfbfe254ba1ce495a67` (canonical GitHub readback PASS). The historical `DLDWS-001` task is `COMPLETED`; current task metadata changes to `INACTIVE / NONE`.
@@ -574,8 +578,8 @@ Register a consistent shared task for P08 NFO/poster library-status UI and prepa
 After registration is verified, request explicitly scoped approval for offline P08 UI/API source implementation and representative smoke tests. Check actual deployed Docker UI and read-only Stage9 database availability before deciding status integration; ask separately for Docker deployment/live validation. At P08 closeout restore Governance INACTIVE/NONE, Downloader+Writer Safety DLDWS-001 pair, Stage9 STG9MEDIA-001; preserve Stage11 S11-WX011 throughout.
 
 WORKSTREAM: downloader
-TASK_ID: NONE
-STATUS: INACTIVE
+TASK_ID: DLCDN-001
+STATUS: IN_PROGRESS
 CONTRACT_VERSION: 1.0.0
 REQUIRES_WORKSTREAMS: downloader
 

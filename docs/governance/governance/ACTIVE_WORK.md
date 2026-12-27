@@ -1,5 +1,9 @@
 # Governance workstream — active work
 
+## 2026-12-27 KST — GOV-010 completed
+
+Teddy approved option 1 including task registration. Atomic router and downloader activation for DLCDN-001 only. Governance returns to INACTIVE. No contract changes.
+
 ## 2026-11-11 — GOV-009 completed and deactivated after P05 closeout
 
 - **Approved work delivered:** Activated temporary GOV-009 on `teddy-subtitle-stage11` at `9fa7abfd47ab5f3b1a0bacfbfe254ba1ce495a67`. Paired `DLDWS-001` historical completion, two workstream `INACTIVE/NONE` metadata, router, P05 roadmap and CURRENT_HANDOFF were atomically committed and read back at `7866177fe6e756635758681116c08c6485cdea67`.
