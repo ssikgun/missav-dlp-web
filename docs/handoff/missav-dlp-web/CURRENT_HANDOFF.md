@@ -1,3 +1,7 @@
+## 2026-12-27 KST — DLCDN-001 user confirms download working
+
+After the 1080p selection and HTTP 200, Teddy confirmed working download. Final MP4 and NAS transfer not separately verified. No further download intervention. Both Selkies snapshots show labwc and Xwayland without Chrome, with separate persistent profile mounts and old Singleton links. Cause unconfirmed, no browser changes.
+
 ## 2026-12-27 KST — DLCDN-001 live playlist acceptance PASS
 
 Teddy supplied post-deployment CT108 logs. VPN-only master request to c.surrit.com returned 200, status ok. 360/480/720/1080p resolved on that host. Selected 1080p and entered 16-worker parts download with 2147 segments, zero completed at initial log. Prior master 403 resolved for this test. Segment completion, MP4 and final transfer not yet observed. Do not redeploy or restart the job. Selkies diagnosis remains separate.
