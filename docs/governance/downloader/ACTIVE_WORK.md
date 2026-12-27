@@ -1,5 +1,9 @@
 # Downloader non-subtitle workstream — active work
 
+## 2026-12-27 KST — DLCDN-001 source checkpoint
+
+Teddy reported CT108 VPN master http_403 on surrit.com. Prefer an explicit matching c.surrit.com playback URL, retain explicit legacy URL, use current host for UUID-only pages. Resolve variants against the selected master. No 403/429 retry or route change. Local fake-client and loopback proxy smoke including CDN paths and HLS identity PASS, extraction pause and app checksum PASS. Live cause, image build, CT108 deployment and real lookup pending. Preserve existing task data. Additional user request for read-only VPN Browser black-screen diagnosis, no service restart authorized by this record.
+
 ## 2026-12-27 KST — DLCDN-001 (Teddy option 1)
 
 CT108 reported master playlist HTTP 403 on surrit.com via VPN. Approved GitHub registration, MissAV playlist URL compatibility fix, regression testing and guarded CT108 downloader-only build/deployment with rollback. Preserve VPN-only master lookup, terminal 403/429, ownership, existing tasks, media and partial downloads. No automatic job replay, unrelated services or contract changes. Acceptance requires correct playlist resolution, existing safety checks, deployed health and successful real playback-list lookup reported separately. Next decision after verification.

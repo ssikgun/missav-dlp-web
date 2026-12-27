@@ -173,6 +173,28 @@ def check_stop_marker_survives_ytdlp():
     assert safety.failure_kind(DownloadError('x', exc_info=(type(soft), soft, None))) == ''
 
 
+def check_cdn():
+    uid = '11111111-2222-3333-4444-555555555555'
+    current = f'https://c.surrit.com/{uid}/playlist.m3u8'
+    old = current.replace('c.surrit', 'surrit')
+    assert pf.missav_master_url('', uid) == current
+    assert pf.missav_master_url(f'"{old}"', uid) == old
+    escaped = current.replace('/', r'\/')
+    page = f'"{old}" "{escaped}?a=1&amp;b=2"'
+    assert pf.missav_master_url(page, uid) == current + '?a=1&b=2'
+    assert pf.missav_master_url(old.replace('11111111', '22222222'), uid) == current
+    variant = current.replace('playlist.', '720p/playlist.')
+    for line in ('720p/playlist.m3u8', f'/{uid}/720p/playlist.m3u8', variant):
+        assert pf.missav_variant_url(current + '?token=x', line) == variant
+    assert safety.hls_playlist_identity(variant, '#EXTM3U\n1.ts')[1][0] == variant.replace('playlist.m3u8', '1.ts')
+    for bad in ('//outside.invalid/a', 'http://surrit.com/a', 'https://x@c.surrit.com/a'):
+        try:
+            pf.missav_variant_url(current, bad)
+        except ValueError:
+            continue
+        raise AssertionError(bad)
+
+
 def check_app_source():
     src = Path(__file__).with_name('app.py').read_text(encoding='utf-8')
     start = src.index('class MyCustomMissAV(InfoExtractor):')
@@ -327,6 +349,7 @@ def check_real_client_with_fake_proxy():
 
 
 if __name__ == '__main__':
+    check_cdn()
     check_fake_clients()
     check_stop_marker_survives_ytdlp()
     check_app_source()

@@ -20,6 +20,9 @@ master-playlist request is sent:
 """
 
 import os
+import re
+from html import unescape
+from urllib.parse import urljoin, urlsplit
 
 from yt_dlp.utils import ExtractorError
 
@@ -155,3 +158,28 @@ def _fetch_with_session(
             'proxy_error',
         )
     return None
+
+
+def missav_master_url(page, video_uuid):
+    """Choose a source before the single VPN lookup. Never retry a refusal."""
+    if not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}', video_uuid):
+        raise ValueError('Invalid video UUID')
+    path = f'/{video_uuid}/playlist.m3u8'
+    source = unescape(page.replace(r'\/', '/'))
+    for host in ('c.surrit.com', 'surrit.com'):
+        url = 'https://' + host + path
+        match = re.search(r"""(?:^|["'\s=])(""" + re.escape(url)
+                          + r"""(?:\?[^\s"'<>\\#]*)?)(?=["'\s<>#]|$)""", source)
+        if match:
+            return match.group(1)
+    # Packed pages may expose only the video UUID.
+    return 'https://c.surrit.com' + path
+
+
+def missav_variant_url(master, line):
+    url = urljoin(master, line)
+    parsed = urlsplit(url)
+    if (parsed.scheme != 'https' or parsed.netloc not in ('surrit.com', 'c.surrit.com')
+            or '\\' in url or parsed.fragment):
+        raise ValueError('지원하지 않는 화질별 재생 목록 주소입니다.')
+    return url

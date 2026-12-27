@@ -1,3 +1,7 @@
+## 2026-12-27 KST — DLCDN-001 source checkpoint
+
+Teddy reported CT108 VPN master http_403 on surrit.com. Prefer an explicit matching c.surrit.com playback URL, retain explicit legacy URL, use current host for UUID-only pages. Resolve variants against the selected master. No 403/429 retry or route change. Local fake-client and loopback proxy smoke including CDN paths and HLS identity PASS, extraction pause and app checksum PASS. Live cause, image build, CT108 deployment and real lookup pending. Preserve existing task data. Additional user request for read-only VPN Browser black-screen diagnosis, no service restart authorized by this record.
+
 ## 2026-12-12 KST — 자막 tick 멈춤 대비 (브랜치, 미합침·미적용)
 
 **S11-MVP001 / IN_PROGRESS. 자막 담당: Claude. 올리기·합치기·운영 반영은 각각 Teddy 승인이 필요합니다.**

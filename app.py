@@ -625,8 +625,8 @@ class MyCustomMissAV(InfoExtractor):
             raise ValueError("영상 고유 ID(UUID)를 찾을 수 없습니다.")
 
         # 3. 마스터 m3u8 주소 구성
-        master_url = f"https://surrit.com/{video_uuid}/playlist.m3u8"
-        print(f'🔗 마스터 m3u8: {master_url}', flush=True)
+        master_url = teddy_playlist_fetch.missav_master_url(webpage, video_uuid)
+        print(f'🔗 마스터 m3u8: {master_url.split("?")[0]}', flush=True)
 
         # 4. 화질별 m3u8 URL 생성
         # 브라우저 referrer-policy(strict-origin-when-cross-origin)와 동일하게 Referer는 오리진만 전송
@@ -693,8 +693,8 @@ class MyCustomMissAV(InfoExtractor):
             for line in m_text.split('\n'):
                 line = line.strip()
                 if line and not line.startswith('#'):
-                    quality_url = f"https://surrit.com/{video_uuid}/{line}"
-                    quality_label = line.split('/')[0]
+                    quality_url = teddy_playlist_fetch.missav_variant_url(master_url, line)
+                    quality_label = urlparse(quality_url).path.split('/')[-2]
                     height = None
                     try:
                         height = int(re.search(r'(\d+)', quality_label).group(1))
@@ -709,7 +709,7 @@ class MyCustomMissAV(InfoExtractor):
                         'protocol': 'm3u8_native',
                         'http_headers': dict(fmt_headers),
                     })
-                    print(f'[포맷] {quality_label} -> {quality_url}', flush=True)
+                    print(f"[포맷] {quality_label} -> {quality_url.split('?')[0]}", flush=True)
 
         # 결과가 없어도 yt-dlp로 다시 조회하지 않는다: yt-dlp 경로는 VPN 프록시를 거치지 않는다.
         if not final_formats:
@@ -917,7 +917,7 @@ def download_video(task_id, url):
         headers = dict(fmt.get('http_headers') or {})
         for k, v in CROSS_SITE_HEADERS.items():
             headers.setdefault(k, v)
-        print(f"[선택] {fmt.get('height')}p -> {variant_url}", flush=True)
+        print(f"[선택] {fmt.get('height')}p -> {variant_url.split('?')[0]}", flush=True)
 
         out_name = _safe_filename(info)
         out_path = os.path.join(DOWNLOAD_DIR, out_name)

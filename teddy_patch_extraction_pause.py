@@ -10,7 +10,7 @@ FINAL_ENTRYPOINT_SHA256 = '669bfce3f466f4d4368a968c3e02d4f07c3f3bd12a94c47dc0908
 def replace_once(path, old, new, label):
     # Only the exact previously verified final app may bypass app rewrites.
     if path == APP and hashlib.sha256(path.read_bytes()).hexdigest() == (
-        'b1a88b0dff00d77c5d83208a3abf4f988ee4f199a1325444f3185225cd948889'
+        'e1b4235362c7bf14a6b4b7d0e5243a704bf273a462b58b9dda3cde8b2631c161'
     ):
         return
     if path == ENTRYPOINT and hashlib.sha256(path.read_bytes()).hexdigest() == FINAL_ENTRYPOINT_SHA256:
