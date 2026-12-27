@@ -1,5 +1,9 @@
 # Downloader non-subtitle workstream — active work
 
+## 2026-12-27 KST — DLCDN-001 preflight correction
+
+CT108 stopped at the first docker top check before any container stop/build. Include required PID column and exclude it from thread comparison. Supplied process layout and extra-process rejection passed in a local fixture. Deployment pending.
+
 ## 2026-12-27 KST — DLCDN-001 CT108 preparation
 
 Operator reports resume-fix-live-a35f683 (a8d2337c2a20), both old source hashes matched, playlist_blocked x1, MP4 queue empty. Prepared deploy/dlcdn001.py for exclusive CT108 maintenance using the local original image plus exactly two tracked files from a75aa082, retaining original Compose inputs. Syntax and wrong-host rejection verified, actual build/deploy and recovery NOT RUN. PC Selkies logged zero display size and aborted video startup. Both browser processes absent in snapshot, no proven lock cause. No browser mutation.

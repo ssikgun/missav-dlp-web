@@ -27,8 +27,8 @@ print(hashlib.sha256(b).hexdigest())
 def check_live():
     c=inspect(name)
     require(c['Id']==live['Id'] and c['State']['Running'] and c['Image']==old,'container changed')
-    rows=out('docker','top',name,'-eo','nlwp,comm').splitlines()[1:]
-    require(sorted(x.split() for x in rows)==[['8','python'],['8','spoofdpi']],'process/thread change')
+    rows=out('docker','top',name,'-eo','pid,nlwp,comm').splitlines()[1:]
+    require(sorted(x.split()[1:] for x in rows)==[['8','python'],['8','spoofdpi']],'process/thread change')
     require([l.split()[0] for l in out('docker','exec',name,'sha256sum',*['/app/'+f for f in files]).splitlines()]==before,'source mismatch')
     require(not any(x.strip() in ('docker-buildx','buildctl','ffmpeg','buildkitd') for x in out('ps','-eo','comm=').splitlines()),'builder/remux active')
     require(idle()==snapshot,'queue changed')
