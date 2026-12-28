@@ -6,6 +6,7 @@ situations stopped it for good without telling anyone:
 * a title left in RUNNING by a killed or crashed run made every later tick
   raise, so no other title was ever processed again;
 * a FAILED_RETRYABLE title was never tried again;
+* a title in which no speech was found stayed PENDING and failed every tick;
 * a failing tick, or a review track that could not be published, was only
   visible in the journal.
 
@@ -44,6 +45,8 @@ STALE_RUNNING_REASON = "STAGE11_TICK_STALE_RUNNING_RECOVERED"
 PENDING_EXHAUSTED_REASON = "STAGE11_TICK_PENDING_FAILURES_EXHAUSTED"
 REQUEUE_REASON = "STAGE11_EXPLICIT_GENERATION_REQUEUE"
 AUTO_RETRY_AUTHORIZATION = "STAGE11_TICK_AUTO_RETRY"
+NO_SPEECH_REASON = "STAGE11_TICK_BASELINE_NO_SPEECH"
+CONTINUE_REASON = "STAGE11_PRIVATE_V2_RESUME"
 
 # A RUNNING row must be at least this old before the tick may call it stale,
 # even when no process holds its title lock.
@@ -53,6 +56,14 @@ RUNNING_TOO_LONG_SECONDS = 9 * 60 * 60
 # Automatic retries per title, and the wait after its last failure.
 MAX_AUTO_RETRIES = 2
 AUTO_RETRY_COOLDOWN_SECONDS = 60 * 60
+# A title that only ran out of its per-run allowance keeps every answer already
+# paid for, so it goes on from there instead of starting over. Each run has the
+# same allowance as before and there are as many extra runs as retries.
+MAX_LIMIT_CONTINUATIONS = 2
+LIMIT_STOP_REASONS = frozenset({
+    "CODEX_ATTEMPT_LIMIT", "TARGETED_ASR_WINDOW_COUNT_EXCEEDS_BUDGET",
+})
+WALL_LIMIT_PREFIX = "WALL_TIME_LIMIT"
 # Consecutive failed ticks before an alert, and (for the title-specific baseline
 # step only) before the PENDING title is set aside so others can go first.
 FAILURE_ALERT_THRESHOLD = 3
@@ -71,6 +82,7 @@ ALERT_COMMAND_TIMEOUT_SECONDS = 30
 NO_AUTO_RETRY_PREFIXES = (
     "STAGE11_TICK_NON_MP4_HOLDING",
     "STAGE11_TICK_BASELINE_REJECTED_",
+    NO_SPEECH_REASON,
 )
 SETTLED_REVIEW_STATES = frozenset({
     "REVIEW_TRACK_VISIBLE", "REVIEW_TRACK_VISIBLE_LEGACY",
@@ -78,6 +90,13 @@ SETTLED_REVIEW_STATES = frozenset({
 })
 # Steps whose failure is about the title itself rather than shared machinery.
 PARKABLE_PHASES = frozenset({"baseline"})
+
+
+def is_continuable_limit(reason) -> bool:
+    """True when a run stopped only because its own allowance ran out."""
+    return type(reason) is str and (
+        reason in LIMIT_STOP_REASONS or reason.startswith(WALL_LIMIT_PREFIX)
+    )
 
 
 def utc_now() -> datetime:
@@ -346,6 +365,53 @@ class TickGuard:
                 count += 1
         return count
 
+    def continuation_count(self, dvd_id: str) -> int:
+        connection = self.store._connect()
+        try:
+            return connection.execute(
+                "SELECT COUNT(*) FROM stage12_rollout_events WHERE dvd_id=? AND reason=?",
+                (dvd_id, CONTINUE_REASON),
+            ).fetchone()[0]
+        finally:
+            connection.close()
+
+    def next_limit_continuation(self, states, can_continue) -> str | None:
+        """Pick the oldest title that ran out of allowance and can go on.
+
+        Nothing is changed here: the private batch moves the title to RUNNING
+        itself, under its lock, for the same claim. ``can_continue(row)`` raises
+        when the stored claim cannot be continued; that title is left for a
+        person and never silently restarted from the beginning.
+        """
+        now = self._now()
+        for row in sorted(
+            (row for row in states if row.status == STATE_FAILED_RETRYABLE
+             and is_continuable_limit(row.last_transition_reason)),
+            key=lambda row: (row.updated_at or "", row.dvd_id),
+        ):
+            used = self.continuation_count(row.dvd_id)
+            if used >= MAX_LIMIT_CONTINUATIONS:
+                continue
+            age = _age_seconds(row.updated_at, now)
+            if age is None or age < AUTO_RETRY_COOLDOWN_SECONDS:
+                continue
+            try:
+                can_continue(row)
+            except (OSError, ValueError) as error:
+                print("STAGE11_TICK_CONTINUE_REFUSED", row.dvd_id,
+                      type(error).__name__, flush=True)
+                self.raise_alert(
+                    "continue_refused:" + row.dvd_id,
+                    f"자막 작업 {row.dvd_id}은(는) 한도에서 멈췄는데, 저장된 작업을 "
+                    "이어서 할 수 없어요. 확인이 필요해요.",
+                )
+                continue
+            print("STAGE11_TICK_CONTINUE", row.dvd_id,
+                  f"{used + 1}/{MAX_LIMIT_CONTINUATIONS}",
+                  row.last_transition_reason, flush=True)
+            return row.dvd_id
+        return None
+
     @staticmethod
     def auto_retry_allowed_reason(reason) -> bool:
         return type(reason) is str and not any(
@@ -360,7 +426,8 @@ class TickGuard:
             key=lambda row: (row.updated_at or "", row.dvd_id),
         )
         for row in failed:
-            if not self.auto_retry_allowed_reason(row.last_transition_reason):
+            if (not self.auto_retry_allowed_reason(row.last_transition_reason)
+                    or is_continuable_limit(row.last_transition_reason)):
                 continue
             used = self.auto_retry_count(row.dvd_id)
             if used >= MAX_AUTO_RETRIES:
@@ -504,7 +571,15 @@ class TickGuard:
         for row in sorted(states, key=lambda item: item.dvd_id):
             reason = row.last_transition_reason or "-"
             if row.status == STATE_FAILED_RETRYABLE:
-                if not self.auto_retry_allowed_reason(reason):
+                if reason == NO_SPEECH_REASON:
+                    lines.append(f"{row.dvd_id}: 말소리를 찾지 못해 자막을 만들지 않음 ({reason})")
+                elif is_continuable_limit(reason):
+                    if self.continuation_count(row.dvd_id) >= MAX_LIMIT_CONTINUATIONS:
+                        lines.append(
+                            f"{row.dvd_id}: 이어서 {MAX_LIMIT_CONTINUATIONS}번 더 해도 "
+                            f"한도 안에 끝나지 않음 ({reason})"
+                        )
+                elif not self.auto_retry_allowed_reason(reason):
                     lines.append(f"{row.dvd_id}: 자동으로 다시 할 수 없는 실패 ({reason})")
                 elif self.auto_retry_count(row.dvd_id) >= MAX_AUTO_RETRIES:
                     lines.append(f"{row.dvd_id}: 자동 재시도 {MAX_AUTO_RETRIES}번 모두 실패 ({reason})")

@@ -172,6 +172,11 @@ V2D_SCHEMA_VERSION = 1
 V2D_MAX_JSON_BYTES = 16 * 1024 * 1024
 V2D_MAX_PROMPT_BYTES = 128_000
 V2D_DEFAULT_GROUP_BATCH_PROMPT_BYTES = 64_000
+# Batch target for new private claims. Measured on real titles: a full
+# 64,000-byte batch (about 34 groups) often needs more than the 120-second
+# Codex limit and is then split and paid for again, while half of one takes
+# about 75 seconds.
+V2D_PRIVATE_GROUP_BATCH_PROMPT_BYTES = 40_000
 V2D_SESSION_NAMESPACE = uuid.UUID("ea07da43-06a2-5412-a85b-f3b65c9f4b6d")
 V2D_OUTPUT_NAMES = (
     "ja-master-v1.json",
@@ -1712,6 +1717,7 @@ def build_v2d_targeted_asr_adapter(
     *, holding_resolver, source_provider, targeted_transport,
     audio_chunk_iterator=iter_audio_chunks,
     post_targeted_asr_reserve_seconds_provider=None,
+    planned_window_seconds=None,
 ):
     """Lazily reuse Stage11's protected source copy and bounded worker session.
 
@@ -1726,6 +1732,9 @@ def build_v2d_targeted_asr_adapter(
     if (post_targeted_asr_reserve_seconds_provider is not None
             and not callable(post_targeted_asr_reserve_seconds_provider)):
         raise V2DError("post-targeted-ASR reserve provider must be callable")
+    if (planned_window_seconds is not None
+            and (type(planned_window_seconds) is not int or not 1 <= planned_window_seconds <= 900)):
+        raise V2DError("planned targeted ASR window time is invalid")
 
     checkpoint_root: Path | None = None
     prepared_checkpoints = {}
@@ -1869,7 +1878,14 @@ def build_v2d_targeted_asr_adapter(
                 or not math.isfinite(float(request_timeout))
                 or request_timeout <= 0 or request_timeout > 900):
             raise V2DHold("TARGETED_ASR_EXISTING_TIMEOUT_BOUND_UNAVAILABLE")
-        reserve = window_count * float(request_timeout)
+        # The request timeout stops one hung window; it is not what a window
+        # normally takes. Plan the whole session with the expected time and
+        # keep room for one full timeout. Every window still checks the
+        # remaining wall time itself before it starts.
+        window_seconds = float(request_timeout)
+        if planned_window_seconds is not None:
+            window_seconds = min(window_seconds, float(planned_window_seconds))
+        reserve = max(float(request_timeout), window_count * window_seconds)
         post_reserve = 0
         if budget is not None and post_targeted_asr_reserve_seconds_provider is not None:
             post_reserve = post_targeted_asr_reserve_seconds_provider()
@@ -3029,6 +3045,9 @@ def _pack_group_batches(
     if (type(prompt_limit_bytes) is not int
             or not 1 <= prompt_limit_bytes <= V2D_MAX_PROMPT_BYTES):
         raise V2DError("group batch prompt limit is invalid")
+    # A smaller target only changes how groups are packed together. One group
+    # that is larger than the target still goes alone, up to the usual bound.
+    single_group_limit = max(prompt_limit_bytes, V2D_DEFAULT_GROUP_BATCH_PROMPT_BYTES)
     if not payloads or len({group_id for group_id, _ in payloads}) != len(payloads):
         raise V2DError("group batch input is empty or duplicated")
     batches = []
@@ -3039,11 +3058,10 @@ def _pack_group_batches(
         if len(material[2]) <= prompt_limit_bytes:
             pending.append(item)
             continue
-        if not pending:
-            raise V2DHold("ONE_UTTERANCE_GROUP_EXCEEDS_EXISTING_PROMPT_LIMIT")
-        batches.append(tuple(pending))
+        if pending:
+            batches.append(tuple(pending))
         pending = [item]
-        if len(_make_batch_material(source_fingerprint, tuple(pending), instruction=instruction)[2]) > prompt_limit_bytes:
+        if len(_make_batch_material(source_fingerprint, tuple(pending), instruction=instruction)[2]) > single_group_limit:
             raise V2DHold("ONE_UTTERANCE_GROUP_EXCEEDS_EXISTING_PROMPT_LIMIT")
     if pending:
         batches.append(tuple(pending))
@@ -3941,7 +3959,8 @@ def _translate_codex_shards(package, stage, invoke, settings, semantic_policy, r
     path = stage / "stage11-semantic-result.json"
     raw = serialize_stateful_result(result)
     if path.exists() or path.is_symlink():
-        if not reuse_only or path.is_symlink() or path.read_bytes() != raw:
+        # A continued claim rebuilds this same result from its stored receipts.
+        if path.is_symlink() or path.read_bytes() != raw:
             raise V2DError("translation result collision")
     else:
         _atomic_private_write(path, raw)

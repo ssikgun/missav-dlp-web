@@ -17,8 +17,10 @@ import teddy_discovery_stage11_controller as controller
 from teddy_discovery_stage11_codex_profile import stage11_codex_settings
 from teddy_discovery_stage11_ja_master import build_ja_master_review_set
 from teddy_discovery_stage11_normal_mode import NativeNormalFirstPass
+from teddy_discovery_stage11_tick_guard import is_continuable_limit
 from teddy_discovery_stage11_utterance_groups import build_utterance_review_plan
 from teddy_discovery_stage11_v2d import (
+    V2D_MAX_PROMPT_BYTES, V2D_PRIVATE_GROUP_BATCH_PROMPT_BYTES,
     V2DError, V2DExecutionLimits, V2DLimitStop, _ACTIVE_V2D_BUDGET,
     build_v2d_targeted_asr_adapter, run_v2d_pipeline,
 )
@@ -33,14 +35,53 @@ from teddy_discovery_stage12_rollout import (
 )
 from teddy_title_exclusion import BUSY, try_acquire_title_lock
 
+GROUP_BATCH_POLICY_FILENAME = "group-batch-policy-v1.json"
+# Time planned for one targeted window. Measured windows took 8 to 21 seconds
+# including the shared source copy; the request timeout still stops a hung one.
+PLANNED_WINDOW_SECONDS = 60
+
+
+def _expected_codex_calls_after_targeted_asr(segment_count):
+    """Upper estimate of the Codex calls left after targeted re-transcription.
+
+    Those are the second adjudication, translation in shards of 32 lines and
+    the review. Finished titles needed 14 calls for 215 baseline segments, 27
+    for 417 and 37 for 713; this gives 23, 33 and 48.
+    """
+    return 12 + math.ceil(segment_count / 20)
+
+
+def _write_group_batch_policy(job):
+    _write_private_json_once(Path(job) / GROUP_BATCH_POLICY_FILENAME, {
+        "schema_version": 1, "prompt_limit_bytes": V2D_PRIVATE_GROUP_BATCH_PROMPT_BYTES,
+    })
+
+
+def _read_group_batch_policy(job):
+    """Batch target of an existing claim, or None for the earlier default.
+
+    Stored receipts belong to one exact packing. A continuation has to pack
+    the groups the same way or it would pay for all of them again.
+    """
+    path = Path(job) / GROUP_BATCH_POLICY_FILENAME
+    if not (path.exists() or path.is_symlink()):
+        return None
+    value = json.loads(controller._read_private_file(path, max_bytes=4096))
+    if (type(value) is not dict or set(value) != {"schema_version", "prompt_limit_bytes"}
+            or value["schema_version"] != 1
+            or type(value["prompt_limit_bytes"]) is not int
+            or not 1 <= value["prompt_limit_bytes"] <= V2D_MAX_PROMPT_BYTES):
+        raise ValueError("Private group batch policy is invalid")
+    return value["prompt_limit_bytes"]
+
 
 def _resume_claim_sequence(store, title, terminal_state, *, allow_targeted_asr_hold=False):
     failed = (
         terminal_state.status == STATE_FAILED_RETRYABLE
-        and terminal_state.last_transition_reason in {
+        and (terminal_state.last_transition_reason in {
             "Stage11ControllerValidationError", "CodexOutputValidationExhausted",
             "STAGE11_PRIVATE_V2_INTERRUPTED_REVIEW",
-        }
+        } or is_continuable_limit(terminal_state.last_transition_reason))
     )
     targeted_hold = (
         allow_targeted_asr_hold
@@ -224,6 +265,8 @@ def _build_private_targeted_asr_runner(
         **({"config_path": worker_config_path} if worker_config_path is not None else {}),
     )
 
+    expected_codex_calls = None
+
     def post_asr_reserve_seconds():
         budget = _ACTIVE_V2D_BUDGET.get()
         if budget is None:
@@ -231,6 +274,8 @@ def _build_private_targeted_asr_runner(
         remaining_attempts = max(
             0, budget.limits.max_codex_attempts - budget.codex_attempts,
         )
+        if expected_codex_calls is not None:
+            remaining_attempts = min(remaining_attempts, expected_codex_calls)
         return remaining_attempts * codex_timeout_seconds + finalization_reserve
 
     base_runner = build_v2d_targeted_asr_adapter(
@@ -238,6 +283,7 @@ def _build_private_targeted_asr_runner(
         source_provider=source_provider,
         targeted_transport=transport,
         post_targeted_asr_reserve_seconds_provider=post_asr_reserve_seconds,
+        planned_window_seconds=PLANNED_WINDOW_SECONDS,
     )
 
     def select_window_timeout(window_count):
@@ -251,8 +297,13 @@ def _build_private_targeted_asr_runner(
             budget.remaining() - post_reserve
             - source_copy_reserve - planning_margin
         )
-        timeout = min(maximum_window_timeout, available // window_count)
-        if timeout < minimum_window_timeout:
+        # A window may use its full timeout only while the others stay near the
+        # planned time, so the session needs the planned total and room for one
+        # full timeout, not every window's timeout at once.
+        timeout = min(maximum_window_timeout,
+                      max(minimum_window_timeout, available // window_count))
+        needed = max(minimum_window_timeout, window_count * PLANNED_WINDOW_SECONDS)
+        if available < needed:
             timeout_choices.append({
                 "window_count": window_count,
                 "request_timeout_seconds": None,
@@ -269,6 +320,10 @@ def _build_private_targeted_asr_runner(
         })
 
     def targeted(asr_result, plan):
+        nonlocal expected_codex_calls
+        expected_codex_calls = _expected_codex_calls_after_targeted_asr(
+            len(asr_result.segments),
+        )
         pending_windows = base_runner.pending_window_count(asr_result, plan)
         if checkpoint_reuse_only and pending_windows:
             raise V2DHold("TARGETED_ASR_CHECKPOINTS_INCOMPLETE")
@@ -556,6 +611,7 @@ def run_private_batch(
                     output = job / "output"
                     staging.mkdir(mode=0o700)
                     output.mkdir(mode=0o700)
+                    _write_group_batch_policy(job)
                 else:
                     if (job.parent.resolve() != job.parent
                             or stat.S_IMODE(job.parent.stat().st_mode) != 0o700):
@@ -638,6 +694,7 @@ def run_private_batch(
                     execution_limits=limits, private_provisional_completion=True,
                     use_short_id_mapping_for_uncached=True,
                     bounded_translation_requests=True,
+                    batch_prompt_limit_bytes=_read_group_batch_policy(job),
                     reuse_verified_translation=resume_review_only,
                 )
                 if controller._resolve_holding(title, holding_resolver) != (video, snapshot):

@@ -16,9 +16,9 @@ from teddy_discovery_stage12_rollout import Stage12RolloutStateStore
 from teddy_discovery_stage12_review_track import DURABLE_PRIVATE_REVIEW_QUEUE, drain_private_review_queue
 from teddy_discovery_stage11_review_status import main as export_status
 from teddy_discovery_asr import ASRValidationError
-from teddy_discovery_asr_transcriber import FullTitleASRValidationError
+from teddy_discovery_asr_transcriber import FullTitleASRNoSpeechError, FullTitleASRValidationError
 from teddy_discovery_subtitle import CanonicalHoldingValidationError, validate_canonical_holding
-from teddy_discovery_stage11_tick_guard import TickGuard
+from teddy_discovery_stage11_tick_guard import NO_SPEECH_REASON, TickGuard
 from teddy_discovery_stage12_rollout import STATE_PENDING, STATE_RUNNING
 from teddy_title_exclusion import BUSY
 
@@ -49,6 +49,16 @@ def park_before_running(store, title, *, reason, error_type=None, video_format=N
         provenance=provenance,
     )
     print("PARKED", title, "FAILED_RETRYABLE", reason, flush=True)
+
+
+def check_limit_continuation(root, store, row):
+    """Raise unless the stored claim of this title can be continued as it is."""
+    from teddy_discovery_stage11_private_batch import _resume_claim_sequence
+
+    claim = _resume_claim_sequence(store, row.dvd_id, row)
+    job = root / row.dvd_id / str(claim)
+    if not (job / "staging").is_dir() or any((job / "output").iterdir()):
+        raise ValueError("The stored claim cannot be continued")
 
 
 def main():
@@ -89,6 +99,7 @@ def _tick(root, store, guard):
         raise RuntimeError("Expected at most one pending title")
     os.environ["TEDDY_DISCOVERY_DB"] = str(DISCOVERY_DB)
     guard.begin("admission")
+    continuing = None
     resolve = build_holding_resolver()
     if not pending:
         cutoff = os.environ["STAGE11_ADMIT_AFTER"]
@@ -101,9 +112,16 @@ def _tick(root, store, guard):
             ).fetchall()
         title = next((title for title, in rows if title and title not in known), None)
         if title is None:
-            # Nothing new: give one earlier failure another bounded try, or
-            # finish review tracks that could not be published before.
-            title = guard.requeue_one_failed(states)
+            # Nothing new: let a title that ran out of its allowance go on from
+            # its stored answers, give one earlier failure another bounded try,
+            # or finish review tracks that could not be published before.
+            title = guard.next_limit_continuation(
+                states, lambda row: check_limit_continuation(root, store, row),
+            )
+            if title is not None:
+                continuing = store.get(title)
+            else:
+                title = guard.requeue_one_failed(states)
             if title is None:
                 guard.redrain_generated(states, drain_private_review_queue)
                 return
@@ -121,7 +139,8 @@ def _tick(root, store, guard):
     guard.begin("baseline_check", title)
 
     baseline = root / "baselines" / title / "baseline-asr-v1.json"
-    if not baseline.exists():
+    # A continued claim already owns its validated baseline.
+    if continuing is None and not baseline.exists():
         # Reject a non-MP4 or invalid canonical holding before the GPU preflight
         # and the media copy; the baseline transcriber only accepts canonical MP4.
         try:
@@ -153,6 +172,16 @@ def _tick(root, store, guard):
             result = build_baseline_adapter(
                 holding_resolver=resolve, source_provider=source, whisper=worker,
             )(video)
+        except FullTitleASRNoSpeechError as error:
+            # The whole audio was read and no speech was found. The same audio
+            # gives the same answer, so settle the title now and let the next
+            # one in. FAILED_RETRYABLE (unlike UNRESOLVED) can still be reopened
+            # by a person who knows the title does have dialogue.
+            park_before_running(
+                store, title, reason=NO_SPEECH_REASON,
+                error_type=type(error).__name__, video_format=video.video_format,
+            )
+            return
         except TITLE_SCOPED_BASELINE_ERRORS as error:
             park_before_running(
                 store, title, reason="STAGE11_TICK_BASELINE_REJECTED_" + type(error).__name__,
@@ -189,6 +218,8 @@ def _tick(root, store, guard):
                 "--batch-size", "1", "--max-codex-attempts", "128",
                 "--max-wall-seconds", "21600",
             ]
+            if continuing is not None:
+                command += ["--resume-failed-title", title]
             completed = subprocess.run(
                 command, env=dict(os.environ, STAGE11_CODEX_SOCKET=str(socket)), check=False,
             )
@@ -197,8 +228,13 @@ def _tick(root, store, guard):
                 # GENERATED. A title it moved to FAILED_RETRYABLE or UNRESOLVED
                 # was handled (the guard retries or reports it); only a title
                 # still waiting or still claimed means the batch itself broke.
-                outcome = store.get(title).status
-                if outcome in {STATE_PENDING, STATE_RUNNING}:
+                state = store.get(title)
+                outcome = state.status
+                if outcome in {STATE_PENDING, STATE_RUNNING} or (
+                    # A continuation that never claimed the title did no work.
+                    continuing is not None
+                    and state.transition_sequence == continuing.transition_sequence
+                ):
                     raise subprocess.CalledProcessError(completed.returncode, command)
                 print("STAGE11_TICK_TITLE_ENDED", title, outcome, flush=True)
                 return
