@@ -1713,6 +1713,27 @@ def _safe_targeted_asr_failure_suffix(error):
     return "UNKNOWN"
 
 
+def _report_targeted_asr_failure(error):
+    """Write the cause to the journal; the queue reason only names a type.
+
+    Only the fixed messages of this project's own error classes are printed.
+    Anything else is reduced to its type name.
+    """
+    parts = []
+    visited = set()
+    current = error
+    while current is not None and id(current) not in visited and len(parts) < 6:
+        visited.add(id(current))
+        kind = type(current)
+        text = str(current)
+        own = kind.__module__.startswith("teddy_discovery_")
+        safe = (0 < len(text) <= 160 and text.isascii() and text.isprintable()
+                and "/" not in text and "\\" not in text)
+        parts.append(kind.__name__ + (f"({text})" if own and safe else ""))
+        current = current.__cause__
+    print("TARGETED_ASR_FAILURE_CAUSE", " <- ".join(parts), flush=True)
+
+
 def build_v2d_targeted_asr_adapter(
     *, holding_resolver, source_provider, targeted_transport,
     audio_chunk_iterator=iter_audio_chunks,
@@ -1936,6 +1957,7 @@ def build_v2d_targeted_asr_adapter(
                 cause = cause.__cause__
             if budget is not None and budget.remaining() <= 0:
                 raise V2DLimitStop("WALL_TIME_LIMIT_DURING_TARGETED_ASR") from error
+            _report_targeted_asr_failure(error)
             raise V2DHold("TARGETED_ASR_EXECUTION_OR_CLEANUP_FAILED_" + _safe_targeted_asr_failure_suffix(error)) from error
 
     def targeted(asr_result: ASRResult, plan: TargetedSecondEvidencePlan):

@@ -79,6 +79,15 @@ STAGE12_EXPLICIT_RETRY_CRASH_RECOVERY = (
     "STAGE12_EXPLICIT_RETRY_CRASH_RECOVERY"
 )
 
+# One UNRESOLVED outcome is about our own execution, not about the title: a
+# re-transcription window failed inside the runner. Only this exact reason can
+# be reopened, once per title and only by an explicit, recorded request. Every
+# other UNRESOLVED title stays closed.
+STAGE11_EXECUTION_ERROR_REOPENED = "STAGE11_EXECUTION_ERROR_REOPENED"
+REOPENABLE_EXECUTION_ERRORS = frozenset({
+    "TARGETED_ASR_EXECUTION_OR_CLEANUP_FAILED_TARGETEDSECONDEVIDENCERUNNERERROR",
+})
+
 STATE_STATUSES = (
     STATE_PENDING,
     STATE_RUNNING,
@@ -1246,6 +1255,185 @@ class Stage12RolloutStateStore:
             )
             updated = self._get_in_transaction(connection, dvd_id)
             return _state_from_row(updated)
+
+    def reopen_unresolved_execution_error(
+        self,
+        dvd_id: str,
+        *,
+        expected_sequence: int,
+        expected_reason: str,
+        media_path_identity: str,
+        holding_identity: str,
+        source_size_bytes: int,
+        source_mtime_ns: int,
+        authorization: str,
+        dry_run: bool = False,
+    ) -> Stage12RolloutState:
+        """Reopen one title held by our own execution error, once.
+
+        The title moves to FAILED_RETRYABLE so that its private claim can go
+        on from the stored answers. The held event stays in the history and a
+        new event is added after it. ``dry_run`` makes every check and no
+        change.
+        """
+
+        dvd_id = _validated_dvd_id(dvd_id)
+        if type(expected_sequence) is not int or expected_sequence < 1:
+            raise Stage12RolloutValidationError(
+                "reopen requires a positive expected sequence"
+            )
+        if expected_reason not in REOPENABLE_EXECUTION_ERRORS:
+            raise Stage12InvalidTransitionError(
+                "this held reason cannot be reopened"
+            )
+        if type(authorization) is not str or not authorization.strip():
+            raise Stage12RolloutValidationError(
+                "reopen requires an authorization record"
+            )
+        with self._transaction() as connection:
+            row = self._get_in_transaction(connection, dvd_id)
+            if row is None:
+                raise Stage12RolloutValidationError(
+                    "reopen title does not exist"
+                )
+            state = _state_from_row(row)
+            if (
+                state.status != STATE_UNRESOLVED
+                or state.transition_sequence != expected_sequence
+                or state.last_transition_reason != expected_reason
+            ):
+                raise Stage12InvalidTransitionError(
+                    "reopen requires the exact held state"
+                )
+            if (
+                state.media_path_identity != media_path_identity
+                or state.holding_identity != holding_identity
+                or state.source_size_bytes != source_size_bytes
+                or state.source_mtime_ns != source_mtime_ns
+                or state.holding_identity != "jav:" + state.media_path_identity
+            ):
+                raise Stage12RolloutIdentityError(
+                    "reopen source fingerprint differs from rollout"
+                )
+            if (
+                state.eligibility != ELIGIBLE_NEEDS_KO
+                or state.existing_ko != EXISTING_KO_ABSENT
+                or any(
+                    value is not None
+                    for value in (
+                        state.artifact_path,
+                        state.artifact_sha256,
+                        state.report_path,
+                        state.report_sha256,
+                        state.destination_relative,
+                    )
+                )
+            ):
+                raise Stage12RolloutIdentityError(
+                    "reopen requires an unpublished eligible title"
+                )
+            events = tuple(
+                connection.execute(
+                    """
+                    SELECT * FROM stage12_rollout_events
+                    WHERE dvd_id = ? ORDER BY transition_sequence
+                    """,
+                    (dvd_id,),
+                ).fetchall()
+            )
+            if (
+                [int(event["transition_sequence"]) for event in events]
+                != list(range(1, expected_sequence + 1))
+                or events[-1]["from_status"] != STATE_RUNNING
+                or events[-1]["to_status"] != STATE_UNRESOLVED
+                or events[-1]["reason"] != expected_reason
+                or events[-1]["provenance_json"]
+                != state.last_transition_provenance_json
+            ):
+                raise Stage12RolloutValidationError(
+                    "reopen event history is inconsistent"
+                )
+            if any(
+                event["to_status"] in {STATE_GENERATED, STATE_PUBLISHED}
+                for event in events
+            ):
+                raise Stage12RolloutIdentityError(
+                    "reopen conflicts with prior generated or published state"
+                )
+            if any(
+                event["reason"] == STAGE11_EXECUTION_ERROR_REOPENED
+                for event in events
+            ):
+                raise Stage12InvalidTransitionError(
+                    "this title was already reopened once"
+                )
+            held = _event_value_from_row(events[-1])
+            claim_sequence = held.get("resume_claim_sequence")
+            if (
+                held.get("private_review") is not True
+                or type(claim_sequence) is not int
+                or not 1 <= claim_sequence < expected_sequence
+            ):
+                raise Stage12RolloutValidationError(
+                    "reopen requires a private held claim"
+                )
+            if dry_run:
+                return state
+
+            provenance_json = _canonical_provenance(
+                {
+                    "operation": STAGE11_EXECUTION_ERROR_REOPENED,
+                    "authorization": authorization,
+                    "private_review": True,
+                    "prior_hold_reason": expected_reason,
+                    "prior_hold_sequence": expected_sequence,
+                    "resume_claim_sequence": claim_sequence,
+                }
+            )
+            now = _utc_now()
+            sequence = expected_sequence + 1
+            cursor = connection.execute(
+                """
+                UPDATE stage12_rollout_titles
+                SET status = ?, updated_at = ?, transition_sequence = ?,
+                    last_transition_reason = ?,
+                    last_transition_provenance_json = ?
+                WHERE dvd_id = ? AND status = ? AND transition_sequence = ?
+                """,
+                (
+                    STATE_FAILED_RETRYABLE,
+                    now,
+                    sequence,
+                    STAGE11_EXECUTION_ERROR_REOPENED,
+                    provenance_json,
+                    dvd_id,
+                    STATE_UNRESOLVED,
+                    expected_sequence,
+                ),
+            )
+            if cursor.rowcount != 1:
+                raise Stage12InvalidTransitionError(
+                    "reopen state changed during transition"
+                )
+            connection.execute(
+                """
+                INSERT INTO stage12_rollout_events(
+                    dvd_id, from_status, to_status,
+                    transition_sequence, transitioned_at,
+                    reason, provenance_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    dvd_id,
+                    STATE_UNRESOLVED,
+                    STATE_FAILED_RETRYABLE,
+                    sequence,
+                    now,
+                    STAGE11_EXECUTION_ERROR_REOPENED,
+                    provenance_json,
+                ),
+            )
+            return _state_from_row(self._get_in_transaction(connection, dvd_id))
 
     def validate_explicit_retry_recovery(
         self,
