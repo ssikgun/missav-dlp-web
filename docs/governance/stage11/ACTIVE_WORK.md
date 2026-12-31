@@ -1,3 +1,23 @@
+## 2026-12-31 KST — 영상 끝부분 다시 받아쓰기 오류와 보류 제목 한 번 다시 열기 (운영 반영 전)
+
+**S11-MVP001 / IN_PROGRESS. 자막 담당: Claude. 프로그램 수정은 Teddy가 2026-12-31 09:44 KST에 요청했습니다. 운영 반영은 Teddy 승인이 필요합니다.**
+
+- 계기: 옛 제목 한 편이 `TARGETED_ASR_EXECUTION_OR_CLEANUP_FAILED_TARGETEDSECONDEVIDENCERUNNERERROR`로 `UNRESOLVED`가 됐고, 이 상태에서 나갈 길이 없었습니다. 운영 기록에는 오류 종류만 있고 자세한 이유는 남아 있지 않습니다.
+- 원인(코드로 좁힌 것, 운영 파일로는 아직 확인 전): 확인이 필요한 말소리 앞뒤에 5초씩 여유를 붙여 다시 받아쓰는데, 소리가 끝나는 곳에서 자르지 않습니다. 확인할 말소리가 끝 5초 안에 있으면 디코더가 요청보다 짧은 소리를 돌려주고, 시각이 정확히 같아야 한다는 검사에 항상 걸립니다. 이 오류 종류는 이 검사나 구간 디코딩 실패에서만 나옵니다. 통신·GPU 작업기 오류는 다른 이름으로 남습니다. 운영과 같은 PyAV 18.1.0과 합성 소리로 같은 오류를 재현했습니다. 다시 돌리기만 하면 같은 자리에서 또 실패합니다.
+- 수정
+  - `teddy_discovery_targeted_second_evidence_runner.py`: 모자란 부분이 앞뒤 여유(각 5초) 안이면 그대로 받아씁니다. 확인할 말소리는 늘 다 들어 있습니다. 여유가 없는 다른 구간 종류는 전처럼 정확히 같아야 합니다.
+  - `teddy_discovery_stage12_rollout.py`: `reopen_unresolved_execution_error`. 위 사유 하나만, 제목당 한 번, 요청 기록과 함께 `UNRESOLVED`에서 `FAILED_RETRYABLE`(`STAGE11_EXECUTION_ERROR_REOPENED`)로 옮깁니다. 보류 기록은 남고 새 기록이 뒤에 붙습니다. 상태 전이표는 그대로라 다른 `UNRESOLVED` 제목은 계속 닫혀 있습니다.
+  - `teddy_discovery_stage11_reopen.py`: 다시 여는 명령. `--apply`가 없으면 확인만 하고, 있으면 큐를 새 폴더에 백업한 뒤 엽니다.
+  - `teddy_discovery_stage11_tick_guard.py`, `teddy_discovery_stage11_private_batch.py`: 다시 연 제목은 새로 시작하지 않고 같은 claim을 이어서 합니다. 저장된 Codex 답과 이미 받아쓴 구간을 다시 씁니다.
+  - `teddy_discovery_stage11_v2d.py`: 다시 받아쓰기가 실패하면 journal에 `TARGETED_ASR_FAILURE_CAUSE` 줄로 원인을 남깁니다(프로그램이 정한 문장과 오류 종류만).
+- 시험(가짜 자료, 네트워크·NAS·모델·서비스 없음): 새 `teddy_discovery_stage11_reopen_smoke.py` 3개 항목 통과, `--control`로 하나씩 되돌리면 3개 모두 실패합니다. 다른 상태·사유 12가지는 거부되고 큐가 그대로입니다. 관련 기존 smoke는 통과했고, 전부터 실패하던 9개는 같은 내용으로 실패합니다.
+- 아직 모르는 것: 운영의 그 제목이 정말 끝부분에서 멈췄는지. 다르면 이어서 하기가 한 번 더 실패하고, 새 journal 줄에 원인이 남습니다.
+
+### 남은 일
+- Teddy 승인 뒤 새 릴리스 폴더로 운영 반영, 해당 제목 한 번 다시 열기, 옛 제목 채우기용 임시 unit 두 개 정리.
+
+---
+
 ## 2026-12-28 KST — 말소리 없는 제목과 한도 초과 제목이 줄을 막던 문제 (운영 반영 전)
 
 **S11-MVP001 / IN_PROGRESS. 자막 담당: Claude. 합치기, 운영 반영, 옛 제목 채우기 다시 시작을 Teddy가 2026-12-28 17:11 KST에 승인했습니다.**

@@ -26,6 +26,8 @@ from teddy_discovery_stage11_v2d import (
 )
 from teddy_discovery_stage12_batch import select_pending_batch
 from teddy_discovery_stage12_rollout import (
+    REOPENABLE_EXECUTION_ERRORS,
+    STAGE11_EXECUTION_ERROR_REOPENED,
     STATE_FAILED_RETRYABLE,
     STATE_GENERATED,
     STATE_PENDING,
@@ -76,7 +78,11 @@ def _read_group_batch_policy(job):
 
 
 def _resume_claim_sequence(store, title, terminal_state, *, allow_targeted_asr_hold=False):
-    failed = (
+    reopened = (
+        terminal_state.status == STATE_FAILED_RETRYABLE
+        and terminal_state.last_transition_reason == STAGE11_EXECUTION_ERROR_REOPENED
+    )
+    failed = reopened or (
         terminal_state.status == STATE_FAILED_RETRYABLE
         and (terminal_state.last_transition_reason in {
             "Stage11ControllerValidationError", "CodexOutputValidationExhausted",
@@ -92,7 +98,9 @@ def _resume_claim_sequence(store, title, terminal_state, *, allow_targeted_asr_h
             "TARGETED_ASR_EXECUTION_OR_CLEANUP_FAILED_VM122_REMOTE_GPU_STATUS_UNVERIFIED",
         }
     )
-    if (not (failed or targeted_hold) or terminal_state.transition_sequence < 2):
+    # A reopened title has one more event: run, hold, reopen.
+    run_offset = 2 if reopened else 1
+    if (not (failed or targeted_hold) or terminal_state.transition_sequence < run_offset + 1):
         raise ValueError("Private Stage11 state is not eligible for exact-stage continuation")
 
     connection = store._connect()
@@ -105,14 +113,22 @@ def _resume_claim_sequence(store, title, terminal_state, *, allow_targeted_asr_h
         prior_run = connection.execute(
             "SELECT from_status,to_status,transition_sequence,reason,provenance_json "
             "FROM stage12_rollout_events WHERE dvd_id=? AND transition_sequence=?",
-            (title, terminal_state.transition_sequence - 1),
+            (title, terminal_state.transition_sequence - run_offset),
         ).fetchone()
+        held = connection.execute(
+            "SELECT to_status,reason FROM stage12_rollout_events "
+            "WHERE dvd_id=? AND transition_sequence=?",
+            (title, terminal_state.transition_sequence - 1),
+        ).fetchone() if reopened else None
     finally:
         connection.close()
 
     if (terminal is None or terminal[1] != terminal_state.status
             or terminal[3] != terminal_state.last_transition_reason):
         raise ValueError("Private terminal event differs from the current title state")
+    if reopened and (held is None or held[0] != STATE_UNRESOLVED
+                     or held[1] not in REOPENABLE_EXECUTION_ERRORS):
+        raise ValueError("The reopened title was not held by an execution error")
     if (prior_run is None or prior_run[1] != STATE_RUNNING
             or prior_run[3] not in {"STAGE11_PRIVATE_V2_CLAIM", "STAGE11_PRIVATE_V2_RESUME"}):
         raise ValueError("The terminal private title has no resumable V2 claim")

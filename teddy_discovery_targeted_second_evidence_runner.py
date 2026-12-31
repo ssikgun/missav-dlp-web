@@ -130,6 +130,30 @@ def _require_targeted_transcriber(targeted_transport: object) -> Callable:
     return method
 
 
+def _window_bounds_covered(chunk: ASRAudioChunk, window) -> bool:
+    """True when the chunk has the requested bounds, or lacks only padding.
+
+    A second-evidence window is its source segments plus fixed padding, planned
+    without knowing where the audio begins or ends. Near the first or last
+    seconds of a title the padding reaches past the audio, so the decoder
+    returns less than was asked for. The segments themselves were heard in that
+    same audio; as long as the missing part is no longer than the padding, all
+    of them are still covered. No other window kind carries that padding, so
+    those keep the exact comparison.
+    """
+
+    missing_before = chunk.start_ms - window.start_ms
+    missing_after = window.end_ms - chunk.end_ms
+    if missing_before == 0 and missing_after == 0:
+        return True
+    policy = STAGE11_TARGETED_SECOND_EVIDENCE_WINDOW_POLICY_V1
+    return (
+        type(window) is TargetedSecondEvidenceWindow
+        and 0 <= missing_before <= policy.pre_padding_ms
+        and 0 <= missing_after <= policy.post_padding_ms
+    )
+
+
 def _validate_window_chunk(
     chunk: object,
     *,
@@ -144,10 +168,7 @@ def _validate_window_chunk(
         raise TargetedSecondEvidenceRunnerError(
             "audio window source snapshot does not match the plan"
         )
-    if (
-        chunk.start_ms != window.start_ms
-        or chunk.end_ms != window.end_ms
-    ):
+    if not _window_bounds_covered(chunk, window):
         raise TargetedSecondEvidenceRunnerError(
             "audio window timing does not match the requested window"
         )

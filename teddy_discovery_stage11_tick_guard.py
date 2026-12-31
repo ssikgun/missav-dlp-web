@@ -27,6 +27,7 @@ import subprocess
 import tempfile
 
 from teddy_discovery_stage12_rollout import (
+    STAGE11_EXECUTION_ERROR_REOPENED,
     STATE_FAILED_RETRYABLE,
     STATE_FAILED_TERMINAL,
     STATE_GENERATED,
@@ -97,6 +98,11 @@ def is_continuable_limit(reason) -> bool:
     return type(reason) is str and (
         reason in LIMIT_STOP_REASONS or reason.startswith(WALL_LIMIT_PREFIX)
     )
+
+
+def is_continuable(reason) -> bool:
+    """True when the title goes on with its stored claim, never from zero."""
+    return is_continuable_limit(reason) or reason == STAGE11_EXECUTION_ERROR_REOPENED
 
 
 def utc_now() -> datetime:
@@ -376,7 +382,8 @@ class TickGuard:
             connection.close()
 
     def next_limit_continuation(self, states, can_continue) -> str | None:
-        """Pick the oldest title that ran out of allowance and can go on.
+        """Pick the oldest title that ran out of allowance, or that a person
+        reopened after an execution error, and can go on.
 
         Nothing is changed here: the private batch moves the title to RUNNING
         itself, under its lock, for the same claim. ``can_continue(row)`` raises
@@ -386,14 +393,16 @@ class TickGuard:
         now = self._now()
         for row in sorted(
             (row for row in states if row.status == STATE_FAILED_RETRYABLE
-             and is_continuable_limit(row.last_transition_reason)),
+             and is_continuable(row.last_transition_reason)),
             key=lambda row: (row.updated_at or "", row.dvd_id),
         ):
             used = self.continuation_count(row.dvd_id)
             if used >= MAX_LIMIT_CONTINUATIONS:
                 continue
             age = _age_seconds(row.updated_at, now)
-            if age is None or age < AUTO_RETRY_COOLDOWN_SECONDS:
+            # A person asked for the reopened title now; only a limit waits.
+            reopened = row.last_transition_reason == STAGE11_EXECUTION_ERROR_REOPENED
+            if age is None or (age < AUTO_RETRY_COOLDOWN_SECONDS and not reopened):
                 continue
             try:
                 can_continue(row)
@@ -402,8 +411,8 @@ class TickGuard:
                       type(error).__name__, flush=True)
                 self.raise_alert(
                     "continue_refused:" + row.dvd_id,
-                    f"자막 작업 {row.dvd_id}은(는) 한도에서 멈췄는데, 저장된 작업을 "
-                    "이어서 할 수 없어요. 확인이 필요해요.",
+                    f"자막 작업 {row.dvd_id}은(는) 멈춘 곳부터 이어서 해야 하는데, 저장된 작업을 "
+                    "쓸 수 없어요. 확인이 필요해요.",
                 )
                 continue
             print("STAGE11_TICK_CONTINUE", row.dvd_id,
@@ -427,7 +436,7 @@ class TickGuard:
         )
         for row in failed:
             if (not self.auto_retry_allowed_reason(row.last_transition_reason)
-                    or is_continuable_limit(row.last_transition_reason)):
+                    or is_continuable(row.last_transition_reason)):
                 continue
             used = self.auto_retry_count(row.dvd_id)
             if used >= MAX_AUTO_RETRIES:
